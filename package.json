@@ -1,0 +1,197 @@
+{
+  "name": "leetcode-workbench",
+  "displayName": "LeetCode Workbench",
+  "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
+  "version": "0.1.0",
+  "publisher": "diegodev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SGDIEGO/leetcodevscode.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Education",
+    "Other",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "leetcode",
+    "algorithms",
+    "data structures",
+    "cpp",
+    "competitive programming"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "El runner local compila y ejecuta el codigo del workspace."
+    }
+  },
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "leetcode.signIn",
+        "title": "LeetCode: Iniciar sesion",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "leetcode.signInHelp",
+        "title": "LeetCode: Como conectar mi cuenta"
+      },
+      {
+        "command": "leetcode.signOut",
+        "title": "LeetCode: Cerrar sesion"
+      },
+      {
+        "command": "leetcode.searchProblems",
+        "title": "LeetCode: Buscar problema",
+        "icon": "$(search)"
+      },
+      {
+        "command": "leetcode.dailyChallenge",
+        "title": "LeetCode: Reto diario",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "leetcode.refreshProblems",
+        "title": "LeetCode: Refrescar lista",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "leetcode.openStatement",
+        "title": "LeetCode: Ver enunciado",
+        "icon": "$(book)"
+      },
+      {
+        "command": "leetcode.runRemote",
+        "title": "LeetCode: Ejecutar en LeetCode",
+        "icon": "$(play)"
+      },
+      {
+        "command": "leetcode.submit",
+        "title": "LeetCode: Enviar solucion",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "leetcode.runLocal",
+        "title": "LeetCode: Probar localmente",
+        "icon": "$(beaker)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "leetcodeWorkbench",
+          "title": "LeetCode",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "leetcodeWorkbench": [
+        {
+          "id": "leetcode.problems",
+          "name": "Problemas"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "leetcode.searchProblems",
+          "when": "view == leetcode.problems",
+          "group": "navigation@1"
+        },
+        {
+          "command": "leetcode.refreshProblems",
+          "when": "view == leetcode.problems",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "leetcode.openStatement",
+          "when": "view == leetcode.problems && viewItem == leetcode.problem",
+          "group": "inline@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "leetcode.runLocal",
+          "when": "resourceLangId == cpp",
+          "group": "navigation@10"
+        },
+        {
+          "command": "leetcode.runRemote",
+          "when": "resourceLangId == cpp",
+          "group": "navigation@11"
+        },
+        {
+          "command": "leetcode.submit",
+          "when": "resourceLangId == cpp",
+          "group": "navigation@12"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "LeetCode Workbench",
+      "properties": {
+        "leetcode.workspace.folder": {
+          "type": "string",
+          "default": "leetcode",
+          "description": "Carpeta, dentro del workspace, donde se guardan las soluciones."
+        },
+        "leetcode.defaultLanguage": {
+          "type": "string",
+          "default": "cpp",
+          "enum": [
+            "cpp"
+          ],
+          "description": "Lenguaje con el que se generan las soluciones."
+        },
+        "leetcode.cpp.compiler": {
+          "type": "string",
+          "default": "",
+          "description": "Ruta al compilador de C++. Vacio = autodeteccion (g++, MSYS2, clang++)."
+        },
+        "leetcode.cpp.flags": {
+          "type": "string",
+          "default": "-std=gnu++20 -O2 -Wall",
+          "description": "Flags de compilacion para el runner local."
+        },
+        "leetcode.cpp.timeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "description": "Tiempo maximo de ejecucion de las pruebas locales, en milisegundos."
+        },
+        "leetcode.remote.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Permitir ejecutar y enviar soluciones al juez de LeetCode."
+        },
+        "leetcode.problemsPageSize": {
+          "type": "number",
+          "default": 100,
+          "description": "Cuantos problemas se cargan por pagina en el arbol."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "npx --yes @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

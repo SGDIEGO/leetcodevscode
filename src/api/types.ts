@@ -1,0 +1,69 @@
+export interface CodeSnippet {
+  lang: string;
+  langSlug: string;
+  code: string;
+}
+
+export interface TopicTag {
+  name: string;
+  slug: string;
+}
+
+export interface Question {
+  questionId: string;
+  title: string;
+  titleSlug: string;
+  difficulty: string;
+  content: string;
+  hints: string[];
+  exampleTestcaseList: string[];
+  metaData: string;
+  codeSnippets: CodeSnippet[];
+  topicTags: TopicTag[];
+  isPaidOnly: boolean;
+}
+
+export interface ProblemSummary {
+  frontendQuestionId: string;
+  title: string;
+  titleSlug: string;
+  difficulty: string;
+  acRate: number;
+  topicTags: TopicTag[];
+  isPaidOnly: boolean;
+}
+
+export interface ProblemPage {
+  total: number;
+  questions: ProblemSummary[];
+}
+
+export interface MetaParam {
+  name: string;
+  type: string;
+}
+
+export interface MetaData {
+  name: string;
+  params: MetaParam[];
+  return?: { type: string };
+  classname?: string;
+  constructor?: unknown;
+  methods?: unknown;
+}
+
+export interface JudgeResult {
+  state: string;
+  statusMsg: string;
+  accepted: boolean;
+  totalCorrect: number;
+  totalTestcases: number;
+  compileError?: string;
+  runtimeError?: string;
+  codeOutput?: string;
+  stdOutput?: string;
+  expectedOutput?: string;
+  lastTestcase?: string;
+  runtime?: string;
+  memory?: string;
+}
