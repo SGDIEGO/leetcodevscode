@@ -40,6 +40,10 @@
         "icon": "$(sign-in)"
       },
       {
+        "command": "leetcode.signInManual",
+        "title": "LeetCode: Iniciar sesion (metodo manual)"
+      },
+      {
         "command": "leetcode.signInHelp",
         "title": "LeetCode: Como conectar mi cuenta"
       },
@@ -191,7 +195,11 @@
   "devDependencies": {
     "@types/node": "^20.14.0",
     "@types/vscode": "^1.85.0",
+    "@types/ws": "^8.5.12",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
   }
 }

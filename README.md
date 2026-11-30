@@ -32,17 +32,26 @@ MVP funcional. Lo que ya funciona:
 
 ## Conectar la cuenta
 
-LeetCode no ofrece OAuth ni una API pública: no existe forma de que una extensión obtenga un
-token sin la sesión del navegador. Google Sign-In tampoco sirve, porque Google bloquea OAuth en
-webviews embebidos. Por eso el flujo es:
+**No hay que copiar ninguna cookie.** Ejecuta **LeetCode: Iniciar sesión**: se abre una ventana
+de Chrome o Edge con un perfil dedicado, inicias sesión ahí (con **Google**, GitHub o email) y
+la extensión detecta la sesión sola y cierra la ventana.
 
-1. Inicia sesión en <https://leetcode.com> en tu navegador (con Google si quieres).
-2. `F12` → **Application** → **Cookies** → `https://leetcode.com` → copia `LEETCODE_SESSION`.
-3. En VS Code: **LeetCode: Iniciar sesión** y pega el valor.
+Por debajo: el navegador se lanza con `--remote-debugging-port=0` y un `--user-data-dir` propio;
+la extensión lee el puerto de `DevToolsActivePort`, se conecta por CDP y consulta
+`Storage.getCookies`. El perfil persiste, así que cuando la sesión caduca el mismo comando la
+renueva sin escribir nada.
 
-El comando **LeetCode: Cómo conectar mi cuenta** muestra estos pasos dentro del editor. La
-cookie se guarda en `SecretStorage` (cifrado por el sistema operativo), nunca en
-`settings.json` ni en el repositorio, y se puede revocar con **LeetCode: Cerrar sesión**.
+Por qué no hay un botón "Sign in with Google" directo: LeetCode no expone OAuth a terceros —no
+existe `client_id` ni `redirect_uri`— y Google bloquea OAuth dentro de webviews embebidos. La
+única forma de que el login ocurra "con Google" es que ocurra en un navegador real, que es lo
+que hace este flujo.
+
+Si no tienes Chrome ni Edge, o prefieres el método clásico, existe
+**LeetCode: Iniciar sesión (método manual)**, que acepta el valor de `LEETCODE_SESSION`.
+
+El token se guarda en `SecretStorage` (cifrado por el sistema operativo), nunca en
+`settings.json` ni en el repositorio. **LeetCode: Cerrar sesión** borra el token y el perfil del
+navegador.
 
 ## Uso
 

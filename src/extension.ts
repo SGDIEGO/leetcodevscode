@@ -13,6 +13,7 @@ import { getDailyChallenge, getQuestion, getUserStatus, initGraphql, listProblem
 import { runRemote, submitRemote } from './api/judge';
 import type { Question } from './api/types';
 import { JsonStore } from './cache/store';
+import { closeBrowser, findBrowser, launchLogin, waitForSession } from './auth/browser';
 import {
   activeProblem,
   ensureSolution,
@@ -62,6 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('leetcode.runRemote', () => runRemoteCommand()),
     vscode.commands.registerCommand('leetcode.submit', () => submitCommand()),
     vscode.commands.registerCommand('leetcode.signIn', () => signIn()),
+    vscode.commands.registerCommand('leetcode.signInManual', () => signInManual()),
     vscode.commands.registerCommand('leetcode.signInHelp', () => showSignInHelp()),
     vscode.commands.registerCommand('leetcode.signOut', () => signOut()),
     vscode.commands.registerCommand('leetcode.accountMenu', () => accountMenu()),
@@ -147,11 +149,77 @@ async function accountMenu(): Promise<void> {
 
 async function signOut(): Promise<void> {
   await clearSession();
+
+  const profileDir = vscode.Uri.joinPath(extensionContext.globalStorageUri, 'browser-profile');
+  try {
+    await vscode.workspace.fs.delete(profileDir, { recursive: true, useTrash: false });
+  } catch {
+    // el perfil puede no existir o estar bloqueado por el navegador
+  }
+
   await refreshStatus();
   void vscode.window.showInformationMessage('Sesion de LeetCode cerrada.');
 }
 
 async function signIn(): Promise<void> {
+  const profileDir = vscode.Uri.joinPath(extensionContext.globalStorageUri, 'browser-profile').fsPath;
+
+  if (!findBrowser()) {
+    const choice = await vscode.window.showErrorMessage(
+      'No encontre Chrome ni Edge instalado. Instala uno, o usa el metodo manual con la cookie.',
+      'Usar metodo manual',
+    );
+    if (choice) {
+      await signInManual();
+    }
+    return;
+  }
+
+  const launched = launchLogin(profileDir);
+  if (!launched) {
+    await signInManual();
+    return;
+  }
+
+  try {
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: 'Conectar con LeetCode',
+        cancellable: true,
+      },
+      async (progress, token) => {
+        progress.report({
+          message: 'Inicia sesion en la ventana del navegador (puedes usar Google).',
+        });
+
+        const session = await waitForSession(profileDir, {
+          timeoutMs: 5 * 60 * 1000,
+          isCancelled: () => token.isCancellationRequested,
+          onTick: (message) => progress.report({ message }),
+        });
+
+        await saveSession(session.session, session.csrf);
+        const user = await getUserStatus();
+        if (!user.isSignedIn) {
+          await clearSession();
+          throw new AuthError('La sesion capturada no es valida. Intenta de nuevo.');
+        }
+        void vscode.window.showInformationMessage(
+          `Conectado a LeetCode como ${user.username ?? 'usuario'}.`,
+        );
+      },
+    );
+  } catch (error) {
+    report(error);
+  } finally {
+    closeBrowser(launched.pid);
+  }
+
+  await refreshStatus();
+}
+
+async function signInManual(): Promise<void> {
   const raw = await vscode.window.showInputBox({
     title: 'LeetCode: conectar cuenta',
     prompt:
@@ -218,36 +286,46 @@ function showSignInHelp(): void {
   ol li { margin-bottom: 10px; }
   .note { border-left: 3px solid var(--vscode-editorWarning-foreground); padding: 8px 14px;
           background: var(--vscode-textBlockQuote-background); margin: 18px 0; }
+  .ok { border-left: 3px solid var(--vscode-testing-iconPassed); }
 </style>
 </head>
 <body>
   <h1>Conectar tu cuenta de LeetCode</h1>
-  <p>LeetCode no ofrece OAuth ni una API publica de acceso. La unica forma de actuar en tu
-     nombre es reutilizar la sesion de tu navegador, y esa sesion vive en una cookie.</p>
-  <p>La extension nunca ve tu contrasena: solo guarda el token de sesion, cifrado por el sistema
-     operativo, y lo descarta cuando cierra sesion o expira.</p>
 
-  <h2>Pasos</h2>
+  <h2>Metodo recomendado</h2>
   <ol>
-    <li>Inicia sesion en <code>https://leetcode.com</code> con el navegador que uses normalmente
-        (puedes usar Google: el login ocurre en LeetCode, no aqui).</li>
-    <li>Abre las herramientas de desarrollo con <code>F12</code> y ve a la pestana
-        <strong>Application</strong> (Chrome/Edge) o <strong>Storage</strong> (Firefox).</li>
-    <li>Entra en <strong>Cookies &rarr; https://leetcode.com</strong>.</li>
-    <li>Copia el valor de <code>LEETCODE_SESSION</code>.</li>
-    <li>Ejecuta el comando <strong>LeetCode: Iniciar sesion</strong> y pegalo.</li>
+    <li>Ejecuta <strong>LeetCode: Iniciar sesion</strong>.</li>
+    <li>Se abre una ventana de Chrome o Edge con un perfil propio de la extension.</li>
+    <li>Inicia sesion ahi. Puedes usar <strong>Google</strong>, GitHub o email: es un navegador
+        de verdad, no un webview, asi que Google no lo bloquea.</li>
+    <li>La extension detecta la sesion sola y cierra la ventana.</li>
   </ol>
 
-  <div class="note">
-    <strong>Alternativa mas rapida:</strong> en la pestana <strong>Console</strong> ejecuta
-    <code>copy(document.cookie)</code> y pega el resultado. La extension acepta la cookie
-    completa y extrae lo que necesita.
+  <div class="note ok">
+    La proxima vez el perfil ya estara autenticado: si la sesion caduca, el mismo comando la
+    renueva sin que escribas nada.
   </div>
+
+  <h2>Por que no hay un boton "Sign in with Google" directo</h2>
+  <p>LeetCode no expone OAuth a terceros: no existe un <code>client_id</code> ni un
+     <code>redirect_uri</code> que una extension pueda usar. Su login con Google es interno.
+     Lo que si se puede es delegar el login al navegador real y leer la sesion resultante, que
+     es exactamente lo que hace el metodo recomendado.</p>
+
+  <h2>Metodo manual (alternativa)</h2>
+  <ol>
+    <li>Inicia sesion en <code>https://leetcode.com</code> en tu navegador habitual.</li>
+    <li><code>F12</code> &rarr; <strong>Application</strong> &rarr; <strong>Cookies</strong>
+        &rarr; <code>https://leetcode.com</code>.</li>
+    <li>Copia el valor de <code>LEETCODE_SESSION</code>.</li>
+    <li>Ejecuta <strong>LeetCode: Iniciar sesion (metodo manual)</strong> y pegalo.</li>
+  </ol>
 
   <h2>Privacidad</h2>
   <p>El token se guarda en el almacen seguro de VS Code (<code>SecretStorage</code>), nunca en
-     <code>settings.json</code> ni en el repositorio. Puedes revocarlo en cualquier momento con
-     <strong>LeetCode: Cerrar sesion</strong>, o desde LeetCode cerrando todas las sesiones.</p>
+     <code>settings.json</code> ni en el repositorio. El perfil del navegador vive en el
+     almacenamiento global de la extension y solo se usa para LeetCode. Puedes borrarlo con
+     <strong>LeetCode: Cerrar sesion</strong>.</p>
 </body>
 </html>`;
 }
