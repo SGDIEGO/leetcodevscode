@@ -33,15 +33,24 @@ MVP funcional. Lo que ya funciona:
 ## Conectar la cuenta
 
 **No hay que copiar ninguna cookie.** Ejecuta **LeetCode: Iniciar sesión**: se abre una ventana
-de Chrome o Edge con un perfil dedicado, inicias sesión ahí (con **Google**, GitHub o email) y
-la extensión detecta la sesión sola y cierra la ventana.
+de **Google Chrome** (o Edge si no tienes Chrome) con un perfil dedicado y la extensión salta
+directa al botón **Continuar con Google**. Eliges tu cuenta y la extensión detecta la sesión sola
+y cierra la ventana.
 
 Por debajo: el navegador se lanza con `--remote-debugging-port=0` y un `--user-data-dir` propio;
 la extensión lee el puerto de `DevToolsActivePort`, se conecta por CDP y consulta
-`Storage.getCookies`. El perfil persiste, así que cuando la sesión caduca el mismo comando la
-renueva sin escribir nada.
+`Storage.getCookies`. El salto a Google también usa CDP: busca el enlace en el DOM en vez de
+hardcodear la URL, así que si LeetCode lo cambia seguimos funcionando mientras exista el botón.
+El perfil persiste, así que cuando la sesión caduca el mismo comando la renueva sin escribir nada.
 
-Por qué no hay un botón "Sign in with Google" directo: LeetCode no expone OAuth a terceros —no
+Ajustes relacionados:
+
+| Ajuste | Por defecto | Qué hace |
+|---|---|---|
+| `leetcode.auth.browser` | `auto` | `auto` usa Chrome y cae a Edge; también acepta `chrome`, `edge` o una ruta a un ejecutable Chromium |
+| `leetcode.auth.googleSignIn` | `true` | Ir directo al acceso con Google; si el botón no aparece, deja la página de login normal |
+
+Por qué no hay un botón "Sign in with Google" embebido: LeetCode no expone OAuth a terceros —no
 existe `client_id` ni `redirect_uri`— y Google bloquea OAuth dentro de webviews embebidos. La
 única forma de que el login ocurra "con Google" es que ocurra en un navegador real, que es lo
 que hace este flujo.

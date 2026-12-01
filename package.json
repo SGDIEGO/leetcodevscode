@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "diegodev",
   "license": "MIT",
   "repository": {
@@ -168,6 +168,16 @@
     "configuration": {
       "title": "LeetCode Workbench",
       "properties": {
+        "leetcode.auth.browser": {
+          "type": "string",
+          "default": "auto",
+          "markdownDescription": "Navegador para el inicio de sesion: `auto` (Chrome primero, Edge como respaldo), `chrome`, `edge` o la ruta absoluta a un ejecutable basado en Chromium."
+        },
+        "leetcode.auth.googleSignIn": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ir directo al acceso con Google al abrir el navegador. Si ese boton no aparece, se usa la pagina de login normal de LeetCode."
+        },
         "leetcode.workspace.folder": {
           "type": "string",
           "default": "leetcode",

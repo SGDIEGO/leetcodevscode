@@ -8,22 +8,34 @@ const UA =
 
 const LOGIN_URL = 'https://leetcode.com/accounts/login/';
 
-const WINDOWS_BROWSERS = [
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files\\Chromium\\Application\\chrome.exe',
+interface BrowserCandidate {
+  name: 'chrome' | 'edge' | 'chromium';
+  path: string;
+}
+
+/**
+ * En `auto` gana Chrome: Edge suele estar instalado en Windows y, al ir
+ * primero, se comia la eleccion aunque el usuario quisiera Chrome.
+ */
+const WINDOWS_BROWSERS: BrowserCandidate[] = [
+  { name: 'chrome', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
+  { name: 'chrome', path: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe' },
+  { name: 'chromium', path: 'C:\\Program Files\\Chromium\\Application\\chrome.exe' },
+  { name: 'edge', path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe' },
+  { name: 'edge', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
 ];
 
-const POSIX_BROWSERS = [
-  '/usr/bin/microsoft-edge',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+const POSIX_BROWSERS: BrowserCandidate[] = [
+  { name: 'chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+  { name: 'chrome', path: '/usr/bin/google-chrome' },
+  { name: 'chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
+  { name: 'chromium', path: '/usr/bin/chromium' },
+  { name: 'edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+  { name: 'edge', path: '/usr/bin/microsoft-edge' },
 ];
+
+/** `auto` | `chrome` | `edge` | ruta absoluta al ejecutable. */
+export type BrowserPreference = string;
 
 export interface BrowserSession {
   session: string;
@@ -34,9 +46,18 @@ export interface LaunchedBrowser {
   pid?: number;
 }
 
-export function findBrowser(): string | undefined {
+export function findBrowser(preference: BrowserPreference = 'auto'): string | undefined {
+  const wanted = (preference ?? 'auto').trim();
+  if (wanted && wanted !== 'auto' && wanted !== 'chrome' && wanted !== 'edge') {
+    // Ruta explicita: se respeta tal cual, sin adivinar.
+    return existsSync(wanted) ? wanted : undefined;
+  }
+
   const candidates = process.platform === 'win32' ? WINDOWS_BROWSERS : POSIX_BROWSERS;
-  return candidates.find((candidate) => existsSync(candidate));
+  const filter = wanted === 'auto' || !wanted ? undefined : wanted;
+  return candidates.find(
+    (candidate) => (!filter || candidate.name === filter) && existsSync(candidate.path),
+  )?.path;
 }
 
 /**
@@ -44,8 +65,11 @@ export function findBrowser(): string | undefined {
  * habilitado. El usuario inicia sesion ahi (con Google si quiere): es un
  * navegador de verdad, no un webview, asi que Google no lo bloquea.
  */
-export function launchLogin(profileDir: string): LaunchedBrowser | undefined {
-  const browser = findBrowser();
+export function launchLogin(
+  profileDir: string,
+  options: { preference?: BrowserPreference; loginUrl?: string } = {},
+): LaunchedBrowser | undefined {
+  const browser = findBrowser(options.preference);
   if (!browser) {
     return undefined;
   }
@@ -60,7 +84,7 @@ export function launchLogin(profileDir: string): LaunchedBrowser | undefined {
     '--disable-search-engine-choice-screen',
     '--disable-features=Translate,MediaRouter',
     '--new-window',
-    LOGIN_URL,
+    options.loginUrl ?? LOGIN_URL,
   ];
 
   let child: ChildProcess;
@@ -158,6 +182,85 @@ async function readCookies(port: number): Promise<CdpCookie[]> {
   } catch {
     return [];
   }
+}
+
+interface PageTarget {
+  type?: string;
+  url?: string;
+  webSocketDebuggerUrl?: string;
+}
+
+async function pageWebSocket(port: number): Promise<string | undefined> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      return undefined;
+    }
+    const targets = (await res.json()) as PageTarget[];
+    const usable = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+    const page =
+      usable.find((target) => (target.url ?? '').includes('leetcode.com')) ?? usable[0];
+    return page?.webSocketDebuggerUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Busca el enlace de Google en el DOM en vez de hardcodear su URL: si LeetCode
+ * cambia el endpoint, seguimos funcionando mientras el boton exista.
+ */
+const GOOGLE_LINK_EXPRESSION = `(() => {
+  const anchors = Array.from(document.querySelectorAll('a[href]'));
+  const direct = anchors.find((a) => /\\/accounts\\/google\\/login/i.test(a.href));
+  if (direct) return direct.href;
+  const byText = anchors.find((a) => /google/i.test(a.textContent || ''));
+  if (byText) return byText.href;
+  const control = Array.from(
+    document.querySelectorAll('button, [role="button"], div[tabindex]'),
+  ).find((element) => /google/i.test(element.textContent || ''));
+  const link = control && control.closest('a[href]');
+  return link ? link.href : null;
+})()`;
+
+/**
+ * Lleva la pestana de login directo al boton "Continuar con Google".
+ *
+ * Se abre primero la pagina de login normal porque es la que sabemos que carga
+ * bien; despues se navega al enlace de Google descubierto en el DOM. Devuelve
+ * `false` si no lo encuentra a tiempo, y entonces el usuario simplemente usa la
+ * pagina de login que ya tiene delante.
+ */
+export async function openGoogleSignIn(profileDir: string, timeoutMs = 25000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const port = devToolsPort(profileDir);
+    if (port) {
+      const wsUrl = await pageWebSocket(port);
+      if (wsUrl) {
+        try {
+          const evaluated = await cdp<{ result?: { value?: string | null } }>(
+            wsUrl,
+            'Runtime.evaluate',
+            { expression: GOOGLE_LINK_EXPRESSION, returnByValue: true },
+          );
+          const href = evaluated.result?.value;
+          if (href && /^https?:\/\//.test(href)) {
+            await cdp(wsUrl, 'Page.navigate', { url: href });
+            return true;
+          }
+        } catch {
+          // Todavia carga, o Cloudflare esta validando: se reintenta.
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  return false;
 }
 
 async function probe(session: string, csrf: string): Promise<{ signedIn: boolean; username?: string }> {

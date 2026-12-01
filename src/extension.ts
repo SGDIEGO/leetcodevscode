@@ -14,7 +14,7 @@ import { runRemote, submitRemote } from './api/judge';
 import { initTagCatalog } from './api/tags';
 import type { FilterState } from './api/types';
 import { JsonStore } from './cache/store';
-import { closeBrowser, findBrowser, launchLogin, waitForSession } from './auth/browser';
+import { closeBrowser, findBrowser, launchLogin, openGoogleSignIn, waitForSession } from './auth/browser';
 import {
   ensureSolution,
   findSingleSolution,
@@ -202,8 +202,11 @@ async function signOut(): Promise<void> {
 
 async function signIn(): Promise<void> {
   const profileDir = vscode.Uri.joinPath(extensionContext.globalStorageUri, 'browser-profile').fsPath;
+  const config = vscode.workspace.getConfiguration('leetcode');
+  const preference = config.get<string>('auth.browser', 'auto');
+  const googleSignIn = config.get<boolean>('auth.googleSignIn', true);
 
-  if (!findBrowser()) {
+  if (!findBrowser(preference)) {
     const choice = await vscode.window.showErrorMessage(
       'No encontre Chrome ni Edge instalado. Instala uno, o usa el metodo manual con la cookie.',
       'Usar metodo manual',
@@ -214,10 +217,24 @@ async function signIn(): Promise<void> {
     return;
   }
 
-  const launched = launchLogin(profileDir);
+  const launched = launchLogin(profileDir, { preference });
   if (!launched) {
     await signInManual();
     return;
+  }
+
+  if (googleSignIn) {
+    // En segundo plano: si el boton de Google no aparece, se queda en la
+    // pagina de login normal sin molestar al usuario.
+    void openGoogleSignIn(profileDir)
+      .then((ok) =>
+        output.appendLine(
+          ok
+            ? '[login] abri directamente el acceso con Google'
+            : '[login] no encontre el acceso con Google; usa la pagina de login',
+        ),
+      )
+      .catch((error) => output.appendLine(`[login] ${String(error)}`));
   }
 
   try {
@@ -229,7 +246,9 @@ async function signIn(): Promise<void> {
       },
       async (progress, token) => {
         progress.report({
-          message: 'Inicia sesion en la ventana del navegador (puedes usar Google).',
+          message: googleSignIn
+            ? 'Continua con tu cuenta de Google en la ventana del navegador.'
+            : 'Inicia sesion en la ventana del navegador (puedes usar Google).',
         });
 
         const session = await waitForSession(profileDir, {
@@ -334,15 +353,18 @@ function showSignInHelp(): void {
   <h2>Metodo recomendado</h2>
   <ol>
     <li>Ejecuta <strong>LeetCode: Iniciar sesion</strong>.</li>
-    <li>Se abre una ventana de Chrome o Edge con un perfil propio de la extension.</li>
-    <li>Inicia sesion ahi. Puedes usar <strong>Google</strong>, GitHub o email: es un navegador
-        de verdad, no un webview, asi que Google no lo bloquea.</li>
+    <li>Se abre una ventana de <strong>Google Chrome</strong> (o Edge si no tienes Chrome) con un
+        perfil propio de la extension.</li>
+    <li>La extension salta sola al boton <strong>Continuar con Google</strong>. Elige tu cuenta:
+        es un navegador de verdad, no un webview, asi que Google no lo bloquea.</li>
     <li>La extension detecta la sesion sola y cierra la ventana.</li>
   </ol>
 
   <div class="note ok">
     La proxima vez el perfil ya estara autenticado: si la sesion caduca, el mismo comando la
-    renueva sin que escribas nada.
+    renueva sin que escribas nada. Puedes cambiar de navegador o desactivar el salto directo a
+    Google en los ajustes <code>leetcode.auth.browser</code> y
+    <code>leetcode.auth.googleSignIn</code>.
   </div>
 
   <h2>Por que no hay un boton "Sign in with Google" directo</h2>
