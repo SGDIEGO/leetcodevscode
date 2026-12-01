@@ -79,6 +79,10 @@ export function launchLogin(
   const args = [
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-port=0',
+    // Chrome expone navigator.webdriver=true cuando se lanza con el depurador
+    // remoto, y Google responde "este navegador o la app no es seguro" y corta
+    // el acceso. Quitamos solo esa senal: el login lo sigue haciendo la persona.
+    '--disable-blink-features=AutomationControlled',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-search-engine-choice-screen',

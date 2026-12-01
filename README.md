@@ -55,6 +55,14 @@ existe `client_id` ni `redirect_uri`— y Google bloquea OAuth dentro de webview
 única forma de que el login ocurra "con Google" es que ocurra en un navegador real, que es lo
 que hace este flujo.
 
+### Si Google dice "este navegador o la app no es seguro"
+
+Chrome marca `navigator.webdriver = true` en cuanto se lanza con el depurador remoto, y la
+extensión lo necesita para leer la cookie de sesión. Por eso la ventana se abre con
+`--disable-blink-features=AutomationControlled`, que quita solo esa marca: el login lo sigues
+haciendo tú, a mano. Si aun así aparece el aviso, en esa misma ventana puedes entrar con
+correo/contraseña o con GitHub, o usar **LeetCode: Iniciar sesión (método manual)**.
+
 Si no tienes Chrome ni Edge, o prefieres el método clásico, existe
 **LeetCode: Iniciar sesión (método manual)**, que acepta el valor de `LEETCODE_SESSION`.
 
