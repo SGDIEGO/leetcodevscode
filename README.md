@@ -88,8 +88,9 @@ carpetas creadas antes con el ID interno se renombran solas la primera vez que a
 
 El árbol y el buscador comparten los mismos filtros: dificultad y temas.
 
-- En el árbol, la primera fila es **Filtros: ...**. Al hacer click se abre el selector; el icono
-  de borrar limpia los filtros.
+- En el árbol, pasa el ratón por **Buscar problema...**: el engranaje a la derecha abre el
+  submenú de filtros (dificultad, temas y limpiar). Con filtros activos, el estado aparece en esa
+  misma fila (`Media · 2 temas`).
 - En el buscador (`LeetCode: Buscar problema`) los filtros son los iconos al final de la línea:
   dificultad, temas y limpiar (este último solo aparece si hay filtros). Al elegir uno, la lista
   se recarga sin cerrar el buscador y el estado queda en el título.

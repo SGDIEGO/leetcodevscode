@@ -142,7 +142,6 @@ test('carga inicial, nodo "cargar mas" y filtros en la peticion', async () => {
   assert.deepEqual(api.calls[0].filters, { difficulty: 'HARD', tags: ['math'] });
   const items = labels(provider);
   assert.deepEqual(items, [
-    'Filtros: Difícil · 1 tema',
     'Reto diario',
     'Buscar problema...',
     '1. Problema 1',
@@ -150,6 +149,18 @@ test('carga inicial, nodo "cargar mas" y filtros en la peticion', async () => {
     '3. Problema 3',
     'Cargar mas...',
   ]);
+});
+
+test('la fila de buscar muestra el estado y abre los filtros', async () => {
+  const withFilters = new ProblemProvider({ difficulty: 'HARD', tags: ['math'] });
+  const search = withFilters.getTreeItem({ kind: 'search' });
+  assert.equal(search.description, 'Difícil · 1 tema');
+  assert.equal(search.contextValue, 'leetcode.search.active');
+
+  const clean = new ProblemProvider();
+  const plain = clean.getTreeItem({ kind: 'search' });
+  assert.equal(plain.description, undefined, 'sin filtros no añade ruido');
+  assert.equal(plain.contextValue, 'leetcode.search');
 });
 
 test('cambiar filtros a mitad de carga descarta la respuesta vieja', async () => {

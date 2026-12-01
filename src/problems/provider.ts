@@ -4,7 +4,6 @@ import type { FilterState, ProblemSummary } from '../api/types';
 import { describeFilters, hasFilters, sameFilters } from './filters';
 
 export type ProblemNode =
-  | { kind: 'filters' }
   | { kind: 'daily' }
   | { kind: 'search' }
   | { kind: 'more' }
@@ -58,7 +57,7 @@ export class ProblemProvider implements vscode.TreeDataProvider<ProblemNode> {
       return [];
     }
 
-    const nodes: ProblemNode[] = [{ kind: 'filters' }, { kind: 'daily' }, { kind: 'search' }];
+    const nodes: ProblemNode[] = [{ kind: 'daily' }, { kind: 'search' }];
     for (const problem of this.loaded) {
       nodes.push({ kind: 'problem', problem });
     }
@@ -76,21 +75,6 @@ export class ProblemProvider implements vscode.TreeDataProvider<ProblemNode> {
 
   getTreeItem(node: ProblemNode): vscode.TreeItem {
     switch (node.kind) {
-      case 'filters': {
-        const active = hasFilters(this.filters);
-        const item = new vscode.TreeItem(
-          active ? `Filtros: ${describeFilters(this.filters)}` : 'Filtros: sin filtros',
-          vscode.TreeItemCollapsibleState.None,
-        );
-        item.iconPath = new vscode.ThemeIcon('filter');
-        item.description = active ? 'cambiar' : 'dificultad y temas';
-        item.tooltip = active
-          ? `Filtros activos: ${describeFilters(this.filters)}\nClick para cambiarlos.`
-          : 'Filtra la lista por dificultad y temas.';
-        item.contextValue = active ? 'leetcode.filters.active' : 'leetcode.filters';
-        item.command = { command: 'leetcode.filterProblems', title: 'Filtrar problemas' };
-        return item;
-      }
       case 'daily': {
         const item = new vscode.TreeItem('Reto diario', vscode.TreeItemCollapsibleState.None);
         item.iconPath = new vscode.ThemeIcon('calendar');
@@ -98,8 +82,16 @@ export class ProblemProvider implements vscode.TreeDataProvider<ProblemNode> {
         return item;
       }
       case 'search': {
+        const active = hasFilters(this.filters);
         const item = new vscode.TreeItem('Buscar problema...', vscode.TreeItemCollapsibleState.None);
         item.iconPath = new vscode.ThemeIcon('search');
+        // El estado de los filtros se muestra discreto en la misma fila; el
+        // engranaje de la derecha abre el submenu (Dificultad / Temas / Limpiar).
+        item.description = active ? describeFilters(this.filters) : undefined;
+        item.tooltip = active
+          ? `Filtros activos: ${describeFilters(this.filters)}\nClick para buscar; el engranaje cambia los filtros.`
+          : 'Busca un problema. El engranaje filtra por dificultad y temas.';
+        item.contextValue = active ? 'leetcode.search.active' : 'leetcode.search';
         item.command = { command: 'leetcode.searchProblems', title: 'Buscar problema' };
         return item;
       }

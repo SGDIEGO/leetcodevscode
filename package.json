@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "diegodev",
   "license": "MIT",
   "repository": {
@@ -67,7 +67,7 @@
       {
         "command": "leetcode.filterProblems",
         "title": "LeetCode: Filtrar problemas",
-        "icon": "$(filter)"
+        "icon": "$(settings-gear)"
       },
       {
         "command": "leetcode.clearProblemFilters",
@@ -142,8 +142,8 @@
           "group": "inline@1"
         },
         {
-          "command": "leetcode.clearProblemFilters",
-          "when": "view == leetcode.problems && viewItem == leetcode.filters.active",
+          "command": "leetcode.filterProblems",
+          "when": "view == leetcode.problems && viewItem =~ /^leetcode\\.search/",
           "group": "inline@1"
         }
       ],
