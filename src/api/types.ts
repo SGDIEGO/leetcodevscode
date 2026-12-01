@@ -23,7 +23,10 @@ export interface ProblemFilters extends FilterState {
 }
 
 export interface Question {
+  /** ID interno: es el que espera el juez en `question_id`. */
   questionId: string;
+  /** Numero que muestra LeetCode (puede diferir del interno, p. ej. 1201 vs 1307). */
+  questionFrontendId: string;
   title: string;
   titleSlug: string;
   difficulty: string;

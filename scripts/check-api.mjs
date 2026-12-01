@@ -121,6 +121,23 @@ check('enunciado (two-sum)', async () => {
   return `${question.title} · ${meta.params.length} params · ${question.exampleTestcaseList.length} ejemplos`;
 });
 
+check('ID visible vs interno', async () => {
+  const data = await gql(QUESTION_QUERY, { titleSlug: 'ugly-number-iii' });
+  const question = data.question;
+  if (!question) {
+    throw new Error('sin pregunta');
+  }
+  if (question.questionFrontendId !== '1201') {
+    throw new Error(`frontend inesperado: ${question.questionFrontendId}`);
+  }
+  if (question.questionId !== '1307') {
+    throw new Error(`interno inesperado: ${question.questionId}`);
+  }
+  // El juez necesita el interno; si esta comprobacion falla, los envios usan
+  // el numero equivocado.
+  return `muestra ${question.questionFrontendId}, envia ${question.questionId}`;
+});
+
 check('userStatus anonimo', async () => {
   const data = await gql(USER_STATUS_QUERY);
   if (typeof data.userStatus.isSignedIn !== 'boolean') {

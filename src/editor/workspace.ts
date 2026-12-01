@@ -18,8 +18,57 @@ export function solutionsDir(): vscode.Uri | undefined {
 }
 
 export function problemFolderName(question: Question): string {
-  const id = question.questionId.padStart(4, '0');
+  // Numero visible (1201), no el interno (1307): es el que ve el usuario.
+  const id = question.questionFrontendId.padStart(4, '0');
   return `${id}-${question.titleSlug}`;
+}
+
+/** Version anterior a la correccion: usaba el ID interno. */
+function legacyFolderName(question: Question): string | undefined {
+  if (question.questionId === question.questionFrontendId) {
+    return undefined;
+  }
+  return `${question.questionId.padStart(4, '0')}-${question.titleSlug}`;
+}
+
+async function exists(uri: vscode.Uri): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Devuelve la carpeta de la solucion, migrando la antigua (ID interno) a la
+ * nueva (ID visible) la primera vez que se abre el problema.
+ */
+async function resolveProblemDir(question: Question): Promise<vscode.Uri> {
+  const dir = problemDir(question);
+  if (await exists(dir)) {
+    return dir;
+  }
+
+  const legacy = legacyFolderName(question);
+  const base = solutionsDir();
+  if (!legacy || !base) {
+    return dir;
+  }
+
+  const legacyDir = vscode.Uri.joinPath(base, legacy);
+  if (!(await exists(legacyDir))) {
+    return dir;
+  }
+
+  try {
+    await vscode.workspace.fs.rename(legacyDir, dir, { overwrite: false });
+    return dir;
+  } catch {
+    // Archivo abierto con cambios, permisos, etc.: mejor no romper nada y
+    // seguir trabajando en la carpeta antigua.
+    return legacyDir;
+  }
 }
 
 export function problemDir(question: Question): vscode.Uri {
@@ -43,21 +92,10 @@ export function solutionUri(question: Question): vscode.Uri {
   return vscode.Uri.joinPath(problemDir(question), SOLUTION_NAME);
 }
 
-/** Devuelve la solucion solo si ya existe; no crea archivos. */
-export async function existingSolution(question: Question): Promise<vscode.Uri | undefined> {
-  const uri = solutionUri(question);
-  try {
-    await vscode.workspace.fs.stat(uri);
-    return uri;
-  } catch {
-    return undefined;
-  }
-}
-
 export async function ensureSolution(
   question: Question,
 ): Promise<{ uri: vscode.Uri; created: boolean }> {
-  const dir = problemDir(question);
+  const dir = await resolveProblemDir(question);
   const uri = vscode.Uri.joinPath(dir, SOLUTION_NAME);
 
   try {

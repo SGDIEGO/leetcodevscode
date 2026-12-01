@@ -7,6 +7,7 @@ export const QUESTION_QUERY = `
 query questionData($titleSlug: String!) {
   question(titleSlug: $titleSlug) {
     questionId
+    questionFrontendId
     title
     titleSlug
     difficulty
@@ -68,7 +69,7 @@ query questionOfToday {
   activeDailyCodingChallengeQuestion {
     date
     link
-    question { titleSlug title questionId difficulty }
+    question { titleSlug title questionId questionFrontendId difficulty }
   }
 }`;
 

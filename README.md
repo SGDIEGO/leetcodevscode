@@ -79,7 +79,10 @@ navegador.
 | Ejecutar en LeetCode | Botón ▶ en la barra del editor |
 | Enviar | Botón de nube en la barra del editor |
 
-Las soluciones se guardan en `leetcode/<id>-<slug>/solution.cpp` dentro del workspace.
+Las soluciones se guardan en `leetcode/<id>-<slug>/solution.cpp` dentro del workspace. El `<id>` es
+el número que muestra LeetCode, que no siempre coincide con su ID interno (por ejemplo, *Ugly
+Number III* es 1201 en la web y 1307 internamente). El envío usa el interno por debajo. Las
+carpetas creadas antes con el ID interno se renombran solas la primera vez que abres el problema.
 
 ### Filtros
 
@@ -87,8 +90,9 @@ El árbol y el buscador comparten los mismos filtros: dificultad y temas.
 
 - En el árbol, la primera fila es **Filtros: ...**. Al hacer click se abre el selector; el icono
   de borrar limpia los filtros.
-- En el buscador (`LeetCode: Buscar problema`), la primera fila es **Filtrar por dificultad y
-  temas...**. Aparece cuando el campo de búsqueda está vacío.
+- En el buscador (`LeetCode: Buscar problema`) los filtros son los iconos al final de la línea:
+  dificultad, temas y limpiar (este último solo aparece si hay filtros). Al elegir uno, la lista
+  se recarga sin cerrar el buscador y el estado queda en el título.
 - Varios temas se combinan con **AND**: el problema debe tener todos los temas elegidos.
 - Los filtros se guardan por workspace: al reiniciar VS Code siguen aplicados.
 - El catálogo incluye 173 temas. Se excluyen `Database` y `Shell` porque LeetCode no ofrece C++

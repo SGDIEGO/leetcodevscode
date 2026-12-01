@@ -71,7 +71,7 @@ function render(question: Question): string {
 </head>
 <body>
   <div class="toolbar">
-    <h1>${question.questionId}. ${question.title}</h1>
+    <h1>${question.questionFrontendId}. ${question.title}</h1>
     ${badge(question.difficulty)}
     <button data-action="open" title="Abre la solucion de este problema en el editor">Abrir archivo</button>
     <button class="secondary" data-action="local" title="Compila con g++ y ejecuta los ejemplos en tu equipo. No envia nada a LeetCode.">Probar local</button>
@@ -130,7 +130,7 @@ export class StatementPanel {
       StatementPanel.panel = panel;
     }
 
-    StatementPanel.panel.title = `${question.questionId}. ${question.title}`;
+    StatementPanel.panel.title = `${question.questionFrontendId}. ${question.title}`;
     StatementPanel.panel.webview.html = render(question);
   }
 }

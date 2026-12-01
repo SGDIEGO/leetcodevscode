@@ -121,7 +121,9 @@ export async function pickFilterState(current: FilterState): Promise<FilterState
   });
 }
 
-async function pickDifficulty(current?: Difficulty): Promise<Difficulty | 'ANY' | undefined> {
+export async function pickDifficulty(
+  current?: Difficulty,
+): Promise<Difficulty | 'ANY' | undefined> {
   const selected = current ?? 'ANY';
   const items: DifficultyItem[] = [
     {
@@ -158,7 +160,7 @@ async function pickDifficulty(current?: Difficulty): Promise<Difficulty | 'ANY' 
   return picked?.value;
 }
 
-async function pickTags(selected: string[]): Promise<string[] | undefined> {
+export async function pickTags(selected: string[]): Promise<string[] | undefined> {
   const catalog = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Window, title: 'Cargando temas de LeetCode...' },
     () => getTopicTags(),

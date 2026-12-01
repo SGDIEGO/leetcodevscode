@@ -104,7 +104,7 @@ export class LeetCodeTests implements vscode.Disposable {
 
     try {
       const question = await getQuestion(slug);
-      item.label = `${question.questionId}. ${question.title}`;
+      item.label = `${question.questionFrontendId}. ${question.title}`;
       item.description = question.difficulty;
       item.error = undefined;
 

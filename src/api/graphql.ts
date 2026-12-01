@@ -89,6 +89,7 @@ export interface DailyChallenge {
     titleSlug: string;
     title: string;
     questionId: string;
+    questionFrontendId: string;
     difficulty: string;
   };
 }

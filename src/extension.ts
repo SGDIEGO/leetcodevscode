@@ -21,7 +21,7 @@ import {
   problemRefFromUri,
   type ProblemRef,
 } from './editor/workspace';
-import { pickFilterState } from './problems/filterPicker';
+import { pickDifficulty, pickFilterState, pickTags } from './problems/filterPicker';
 import {
   describeFilters,
   difficultyFromApi,
@@ -454,11 +454,9 @@ async function dailyChallenge(): Promise<void> {
 }
 
 interface ProblemQuickItem extends vscode.QuickPickItem {
-  role?: 'filter' | 'problem' | 'empty';
+  role?: 'problem' | 'empty';
   slug?: string;
 }
-
-type ProblemPick = { kind: 'filter' } | { kind: 'problem'; slug: string };
 
 /** Resuelve el slug sin tocar el disco. */
 async function resolveSlug(arg?: unknown): Promise<string | undefined> {
@@ -556,7 +554,7 @@ async function updateProblemStatus(): Promise<void> {
 
   try {
     const question = await getQuestion(slug);
-    problemStatus.text = `$(book) ${question.questionId}. ${question.title}`;
+    problemStatus.text = `$(book) ${question.questionFrontendId}. ${question.title}`;
     problemStatus.tooltip = `${question.title} · ${difficultyFromApi(
       question.difficulty,
     )}\nClick para ver el enunciado`;
@@ -586,45 +584,42 @@ async function clearProblemFilters(): Promise<void> {
 }
 
 async function pickProblemSlug(): Promise<string | undefined> {
-  for (;;) {
-    const choice = await showProblemPicker();
-    if (!choice) {
-      return undefined;
-    }
-    if (choice.kind === 'problem') {
-      return choice.slug;
-    }
-
-    const next = await pickFilterState(storedFilters);
-    if (!next) {
-      continue;
-    }
-    storedFilters = next;
-    await saveFilters(extensionContext, storedFilters);
-    provider.setFilters(storedFilters);
-  }
+  return showProblemPicker();
 }
 
-function filterRow(): ProblemQuickItem {
-  return {
-    label: 'Filtrar por dificultad y temas...',
-    description: describeFilters(storedFilters),
-    iconPath: new vscode.ThemeIcon('filter'),
-    role: 'filter',
-  };
-}
-
-function showProblemPicker(): Promise<ProblemPick | undefined> {
+function showProblemPicker(): Promise<string | undefined> {
   const quickPick = vscode.window.createQuickPick<ProblemQuickItem>();
-  quickPick.title = hasFilters(storedFilters)
-    ? `Problemas — ${describeFilters(storedFilters)}`
-    : 'Problemas';
   quickPick.placeholder = 'Busca un problema por título o número';
   quickPick.matchOnDescription = true;
+  // Sin esto, abrir el selector de dificultad o de temas cerraria el buscador.
+  quickPick.ignoreFocusOut = true;
   quickPick.busy = true;
+
+  const buttons = {
+    difficulty: {
+      iconPath: new vscode.ThemeIcon('symbol-color'),
+      tooltip: 'Filtrar por dificultad',
+    },
+    tags: { iconPath: new vscode.ThemeIcon('tag'), tooltip: 'Filtrar por temas' },
+    clear: { iconPath: new vscode.ThemeIcon('clear-all'), tooltip: 'Limpiar filtros' },
+  } satisfies Record<string, vscode.QuickInputButton>;
+
+  const refreshHeader = (): void => {
+    quickPick.title = hasFilters(storedFilters)
+      ? `Problemas — ${describeFilters(storedFilters)}`
+      : 'Problemas';
+    quickPick.buttons = [
+      buttons.difficulty,
+      buttons.tags,
+      ...(hasFilters(storedFilters) ? [buttons.clear] : []),
+    ];
+  };
+  refreshHeader();
 
   let sequence = 0;
   let timer: NodeJS.Timeout | undefined;
+  let nestedPicker = false;
+  let hiddenWhileNested = false;
 
   const load = async (search: string): Promise<void> => {
     const current = ++sequence;
@@ -638,9 +633,6 @@ function showProblemPicker(): Promise<ProblemPick | undefined> {
       }
 
       const items: ProblemQuickItem[] = [];
-      if (!search.trim()) {
-        items.push(filterRow());
-      }
       for (const problem of page.questions) {
         items.push({
           label: `${problem.frontendQuestionId}. ${problem.title}`,
@@ -683,9 +675,9 @@ function showProblemPicker(): Promise<ProblemPick | undefined> {
     }, 250);
   });
 
-  return new Promise<ProblemPick | undefined>((resolve) => {
+  return new Promise<string | undefined>((resolve) => {
     let settled = false;
-    const finish = (value: ProblemPick | undefined): void => {
+    const finish = (value: string | undefined): void => {
       if (settled) {
         return;
       }
@@ -697,20 +689,75 @@ function showProblemPicker(): Promise<ProblemPick | undefined> {
       resolve(value);
     };
 
-    quickPick.onDidAccept(() => {
-      const item = quickPick.selectedItems[0];
-      if (!item) {
+    quickPick.onDidTriggerButton(async (button) => {
+      if (nestedPicker) {
         return;
       }
-      if (item.role === 'filter') {
-        finish({ kind: 'filter' });
-        return;
-      }
-      if (item.role === 'problem' && item.slug) {
-        finish({ kind: 'problem', slug: item.slug });
+      nestedPicker = true;
+      quickPick.busy = true;
+
+      try {
+        let next: FilterState | undefined;
+
+        if (button === buttons.difficulty) {
+          const picked = await pickDifficulty(storedFilters.difficulty);
+          if (picked === undefined) {
+            return;
+          }
+          next = { ...storedFilters };
+          if (picked === 'ANY') {
+            delete next.difficulty;
+          } else {
+            next.difficulty = picked;
+          }
+        } else if (button === buttons.tags) {
+          const tags = await pickTags(storedFilters.tags ?? []);
+          if (tags === undefined) {
+            return;
+          }
+          next = { ...storedFilters };
+          if (tags.length) {
+            next.tags = tags;
+          } else {
+            delete next.tags;
+          }
+        } else if (button === buttons.clear) {
+          next = {};
+        } else {
+          return;
+        }
+
+        storedFilters = next;
+        await saveFilters(extensionContext, storedFilters);
+        provider.setFilters(storedFilters);
+        refreshHeader();
+        await load(quickPick.value);
+      } catch (error) {
+        report(error);
+      } finally {
+        nestedPicker = false;
+        quickPick.busy = false;
+        if (!settled && hiddenWhileNested) {
+          hiddenWhileNested = false;
+          quickPick.show();
+        }
       }
     });
-    quickPick.onDidHide(() => finish(undefined));
+
+    quickPick.onDidAccept(() => {
+      const item = quickPick.selectedItems[0];
+      if (item?.role === 'problem' && item.slug) {
+        finish(item.slug);
+      }
+    });
+    quickPick.onDidHide(() => {
+      if (nestedPicker) {
+        // El selector anidado tomo el foco: no cerramos el buscador.
+        hiddenWhileNested = true;
+        return;
+      }
+      finish(undefined);
+    });
 
     quickPick.show();
     void load('');
@@ -805,7 +852,7 @@ async function runRemoteCommand(arg?: unknown): Promise<void> {
     output.appendLine(
       `[remoto] ${ref.slug}: ${result.statusMsg} (${result.totalCorrect}/${result.totalTestcases})`,
     );
-    showJudgeResult(`${question.questionId}. ${question.title}`, result, 'run');
+    showJudgeResult(`${question.questionFrontendId}. ${question.title}`, result, 'run');
   } catch (error) {
     report(error);
   }
@@ -827,7 +874,7 @@ async function submitCommand(arg?: unknown): Promise<void> {
     );
 
     output.appendLine(`[envio] ${ref.slug}: ${result.statusMsg}`);
-    showJudgeResult(`${question.questionId}. ${question.title}`, result, 'submit');
+    showJudgeResult(`${question.questionFrontendId}. ${question.title}`, result, 'submit');
   } catch (error) {
     report(error);
   }
