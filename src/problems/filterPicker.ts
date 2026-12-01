@@ -3,8 +3,10 @@ import type { Difficulty, FilterState } from '../api/types';
 import { getTopicTags } from '../api/tags';
 import { difficultyLabel, hasFilters } from './filters';
 
+type FilterAction = 'difficulty' | 'tags' | 'clear';
+
 interface MenuItem extends vscode.QuickPickItem {
-  action: 'difficulty' | 'tags' | 'clear';
+  action: FilterAction;
 }
 
 interface DifficultyItem extends vscode.QuickPickItem {
@@ -21,7 +23,12 @@ function difficultyIcon(color?: string): vscode.ThemeIcon {
     : new vscode.ThemeIcon('circle-outline');
 }
 
-export async function pickFilterState(current: FilterState): Promise<FilterState | undefined> {
+/**
+ * Menu de acciones. Se cierra y libera antes de abrir el selector elegido:
+ * con dos QuickPick vivos a la vez, el segundo puede no aparecer segun la
+ * version del editor.
+ */
+function pickFilterAction(current: FilterState): Promise<FilterAction | undefined> {
   const menu = vscode.window.createQuickPick<MenuItem>();
   menu.title = 'Filtros de problemas';
   menu.placeholder = 'Dificultad, temas o limpiar';
@@ -52,11 +59,9 @@ export async function pickFilterState(current: FilterState): Promise<FilterState
       : []),
   ];
 
-  return new Promise<FilterState | undefined>((resolve) => {
+  return new Promise<FilterAction | undefined>((resolve) => {
     let settled = false;
-    let goingDeeper = false;
-
-    const finish = (value: FilterState | undefined): void => {
+    const finish = (value: FilterAction | undefined): void => {
       if (settled) {
         return;
       }
@@ -67,58 +72,51 @@ export async function pickFilterState(current: FilterState): Promise<FilterState
 
     menu.onDidAccept(() => {
       const item = menu.selectedItems[0];
-      if (!item) {
-        return;
-      }
-
-      goingDeeper = true;
-      menu.hide();
-
-      if (item.action === 'clear') {
-        finish({});
-        return;
-      }
-
-      if (item.action === 'difficulty') {
-        void pickDifficulty(current.difficulty).then((picked) => {
-          if (picked === undefined) {
-            finish(undefined);
-            return;
-          }
-          const next: FilterState = { ...current };
-          if (picked === 'ANY') {
-            delete next.difficulty;
-          } else {
-            next.difficulty = picked;
-          }
-          finish(next);
-        });
-        return;
-      }
-
-      void pickTags(current.tags ?? []).then((tags) => {
-        if (tags === undefined) {
-          finish(undefined);
-          return;
-        }
-        const next: FilterState = { ...current };
-        if (tags.length) {
-          next.tags = tags;
-        } else {
-          delete next.tags;
-        }
-        finish(next);
-      });
-    });
-
-    menu.onDidHide(() => {
-      if (!goingDeeper) {
-        finish(undefined);
+      if (item) {
+        finish(item.action);
       }
     });
+    menu.onDidHide(() => finish(undefined));
 
     menu.show();
   });
+}
+
+export async function pickFilterState(current: FilterState): Promise<FilterState | undefined> {
+  const action = await pickFilterAction(current);
+  if (!action) {
+    return undefined;
+  }
+
+  if (action === 'clear') {
+    return {};
+  }
+
+  if (action === 'difficulty') {
+    const picked = await pickDifficulty(current.difficulty);
+    if (picked === undefined) {
+      return undefined;
+    }
+    const next: FilterState = { ...current };
+    if (picked === 'ANY') {
+      delete next.difficulty;
+    } else {
+      next.difficulty = picked;
+    }
+    return next;
+  }
+
+  const tags = await pickTags(current.tags ?? []);
+  if (tags === undefined) {
+    return undefined;
+  }
+  const next: FilterState = { ...current };
+  if (tags.length) {
+    next.tags = tags;
+  } else {
+    delete next.tags;
+  }
+  return next;
 }
 
 export async function pickDifficulty(
@@ -160,39 +158,69 @@ export async function pickDifficulty(
   return picked?.value;
 }
 
-export async function pickTags(selected: string[]): Promise<string[] | undefined> {
-  const catalog = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Window, title: 'Cargando temas de LeetCode...' },
-    () => getTopicTags(),
-  );
+/**
+ * Selector multiple de temas.
+ *
+ * En un QuickPick multiple, Enter devuelve solo las filas marcadas con el
+ * checkbox; si la persona escribe un tema y pulsa Enter sin marcarlo, VS Code
+ * devuelve [] y el filtro parecia "no hacer nada". Cuando no hay ninguna
+ * marca, tomamos la fila resaltada: escribir + Enter filtra por ese tema.
+ */
+export function pickTags(selected: string[]): Promise<string[] | undefined> {
+  return new Promise<string[] | undefined>((resolve) => {
+    void (async () => {
+      const catalog = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: 'Cargando temas de LeetCode...' },
+        () => getTopicTags(),
+      );
 
-  if (catalog.length === 0) {
-    void vscode.window.showWarningMessage(
-      'No pude cargar el catalogo de temas. Revisa la conexion e intentalo de nuevo.',
-    );
-    return undefined;
-  }
+      if (catalog.length === 0) {
+        void vscode.window.showWarningMessage(
+          'No pude cargar el catalogo de temas. Revisa la conexion e intentalo de nuevo.',
+        );
+        resolve(undefined);
+        return;
+      }
 
-  const chosen = new Set(selected);
-  const items: TagItem[] = catalog.map((tag) => ({
-    label: tag.name,
-    description: `${tag.count} problemas`,
-    detail: tag.slug,
-    picked: chosen.has(tag.slug),
-    slug: tag.slug,
-  }));
+      const chosen = new Set(selected);
+      const items: TagItem[] = catalog.map((tag) => ({
+        label: tag.name,
+        description: `${tag.count} problemas`,
+        detail: tag.slug,
+        picked: chosen.has(tag.slug),
+        slug: tag.slug,
+      }));
 
-  const picked = await vscode.window.showQuickPick(items, {
-    title: `Temas (${catalog.length})`,
-    placeHolder: 'Escribe para buscar; varios temas se combinan (AND)',
-    canPickMany: true,
-    matchOnDescription: true,
-    matchOnDetail: true,
-    ignoreFocusOut: true,
+      const picker = vscode.window.createQuickPick<TagItem>();
+      picker.title = `Temas (${catalog.length})`;
+      picker.placeholder =
+        'Marca con el checkbox o escribe y pulsa Enter. Varios temas se combinan (AND)';
+      picker.canSelectMany = true;
+      picker.matchOnDescription = true;
+      picker.matchOnDetail = true;
+      picker.ignoreFocusOut = true;
+      picker.items = items;
+      picker.selectedItems = items.filter((item) => item.picked);
+
+      let settled = false;
+      const finish = (value: string[] | undefined): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        picker.dispose();
+        resolve(value);
+      };
+
+      picker.onDidAccept(() => {
+        const picked = picker.selectedItems.length
+          ? picker.selectedItems
+          : picker.activeItems.slice(0, 1);
+        finish(picked.map((item) => item.slug));
+      });
+      picker.onDidHide(() => finish(undefined));
+
+      picker.show();
+    })();
   });
-
-  if (!picked) {
-    return undefined;
-  }
-  return picked.map((item) => item.slug);
 }

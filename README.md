@@ -95,6 +95,8 @@ El árbol y el buscador comparten los mismos filtros: dificultad y temas.
   dificultad, temas y limpiar (este último solo aparece si hay filtros). Al elegir uno, la lista
   se recarga sin cerrar el buscador y el estado queda en el título.
 - Varios temas se combinan con **AND**: el problema debe tener todos los temas elegidos.
+- En el selector de temas puedes **marcar con el checkbox** para elegir varios, o **escribir un tema
+  y pulsar Enter**: se aplica el tema resaltado. (Enter sin nada marcado también funciona así.)
 - Los filtros se guardan por workspace: al reiniciar VS Code siguen aplicados.
 - El catálogo incluye 173 temas. Se excluyen `Database` y `Shell` porque LeetCode no ofrece C++
   para ellos; `Concurrency` sí se incluye.

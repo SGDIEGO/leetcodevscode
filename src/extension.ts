@@ -564,12 +564,18 @@ async function updateProblemStatus(): Promise<void> {
   }
 }
 
+function logFilters(): void {
+  const tags = storedFilters.tags?.length ? ` temas=[${storedFilters.tags.join(', ')}]` : '';
+  output.appendLine(`[filtros] dificultad=${storedFilters.difficulty ?? 'cualquiera'}${tags}`);
+}
+
 async function filterProblems(): Promise<void> {
   const next = await pickFilterState(storedFilters);
   if (!next) {
     return;
   }
   storedFilters = next;
+  logFilters();
   await saveFilters(extensionContext, storedFilters);
   provider.setFilters(storedFilters);
 }
@@ -728,6 +734,7 @@ function showProblemPicker(): Promise<string | undefined> {
         }
 
         storedFilters = next;
+        logFilters();
         await saveFilters(extensionContext, storedFilters);
         provider.setFilters(storedFilters);
         refreshHeader();
