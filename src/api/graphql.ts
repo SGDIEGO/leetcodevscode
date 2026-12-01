@@ -33,10 +33,12 @@ async function gql<T>(query: string, variables: Record<string, unknown> = {}): P
 }
 
 export async function getQuestion(slug: string, force = false): Promise<Question> {
-  const key = `question-${slug}`;
+  // v2: las entradas anteriores no traen questionFrontendId; sin esto se
+  // mostraria "undefined. Titulo" hasta que caducara la cache (30 dias).
+  const key = `question-v2-${slug}`;
   if (!force) {
     const cached = await store?.read<Question>(key, QUESTION_TTL);
-    if (cached) {
+    if (cached?.questionFrontendId) {
       return cached;
     }
   }

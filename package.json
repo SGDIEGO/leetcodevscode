@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "diegodev",
   "license": "MIT",
   "repository": {
