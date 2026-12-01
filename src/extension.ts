@@ -11,15 +11,24 @@ import {
 } from './api/base';
 import { getDailyChallenge, getQuestion, getUserStatus, initGraphql, listProblems } from './api/graphql';
 import { runRemote, submitRemote } from './api/judge';
-import type { Question } from './api/types';
+import { initTagCatalog } from './api/tags';
+import type { FilterState } from './api/types';
 import { JsonStore } from './cache/store';
 import { closeBrowser, findBrowser, launchLogin, waitForSession } from './auth/browser';
 import {
-  activeProblem,
   ensureSolution,
+  findSingleSolution,
   problemRefFromUri,
   type ProblemRef,
 } from './editor/workspace';
+import { pickFilterState } from './problems/filterPicker';
+import {
+  describeFilters,
+  difficultyFromApi,
+  hasFilters,
+  loadFilters,
+  saveFilters,
+} from './problems/filters';
 import { ProblemProvider } from './problems/provider';
 import { LeetCodeTests } from './runner/controller';
 import { buildDataInput } from './runner/cpp/harness';
@@ -27,18 +36,29 @@ import { executeLocal, resetCompilerCache } from './runner/local';
 import { showJudgeResult } from './webview/result';
 import { StatementPanel } from './webview/statement';
 
+const CURRENT_PROBLEM_KEY = 'leetcode.currentProblem';
+
 let output!: vscode.OutputChannel;
 let statusBar!: vscode.StatusBarItem;
+let problemStatus!: vscode.StatusBarItem;
 let extensionContext: vscode.ExtensionContext;
-let lastProblem: { slug: string; question: Question } | undefined;
+let provider!: ProblemProvider;
+let storedFilters: FilterState = {};
+let currentSlug: string | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   extensionContext = context;
   output = vscode.window.createOutputChannel('LeetCode');
   bindSecrets(context.secrets);
-  initGraphql(new JsonStore(vscode.Uri.joinPath(context.globalStorageUri, 'cache')));
 
-  const provider = new ProblemProvider();
+  const store = new JsonStore(vscode.Uri.joinPath(context.globalStorageUri, 'cache'));
+  initGraphql(store);
+  initTagCatalog(store, (line) => output.appendLine(line));
+
+  storedFilters = loadFilters(context);
+  currentSlug = context.workspaceState.get<{ slug?: string }>(CURRENT_PROBLEM_KEY)?.slug;
+
+  provider = new ProblemProvider(storedFilters);
   const tests = new LeetCodeTests(context, output);
 
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -47,26 +67,43 @@ export function activate(context: vscode.ExtensionContext): void {
   statusBar.tooltip = 'Conectar cuenta de LeetCode';
   statusBar.show();
 
+  problemStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+  problemStatus.command = 'leetcode.openStatement';
+  problemStatus.tooltip = 'Abrir el enunciado del problema actual';
+  problemStatus.hide();
+
   context.subscriptions.push(
     output,
     statusBar,
+    problemStatus,
     tests,
     vscode.window.registerTreeDataProvider('leetcode.problems', provider),
-    vscode.commands.registerCommand('leetcode.openProblem', (slug?: string) => openProblem(slug)),
-    vscode.commands.registerCommand('leetcode.openFile', () => openFile()),
+    vscode.commands.registerCommand('leetcode.openProblem', (arg?: unknown) =>
+      openProblem(asSlug(arg)),
+    ),
+    vscode.commands.registerCommand('leetcode.openFile', (arg?: unknown) => openFile(arg)),
     vscode.commands.registerCommand('leetcode.searchProblems', () => searchProblems()),
     vscode.commands.registerCommand('leetcode.dailyChallenge', () => dailyChallenge()),
     vscode.commands.registerCommand('leetcode.refreshProblems', () => provider.refresh()),
     vscode.commands.registerCommand('leetcode.loadMore', () => provider.loadMore()),
-    vscode.commands.registerCommand('leetcode.openStatement', () => openStatement()),
-    vscode.commands.registerCommand('leetcode.runLocal', () => runLocalCommand()),
-    vscode.commands.registerCommand('leetcode.runRemote', () => runRemoteCommand()),
-    vscode.commands.registerCommand('leetcode.submit', () => submitCommand()),
+    vscode.commands.registerCommand('leetcode.filterProblems', () => filterProblems()),
+    vscode.commands.registerCommand('leetcode.clearProblemFilters', () => clearProblemFilters()),
+    vscode.commands.registerCommand('leetcode.openStatement', (arg?: unknown) =>
+      openStatement(arg),
+    ),
+    vscode.commands.registerCommand('leetcode.runLocal', (arg?: unknown) => runLocalCommand(arg)),
+    vscode.commands.registerCommand('leetcode.runRemote', (arg?: unknown) =>
+      runRemoteCommand(arg),
+    ),
+    vscode.commands.registerCommand('leetcode.submit', (arg?: unknown) => submitCommand(arg)),
     vscode.commands.registerCommand('leetcode.signIn', () => signIn()),
     vscode.commands.registerCommand('leetcode.signInManual', () => signInManual()),
     vscode.commands.registerCommand('leetcode.signInHelp', () => showSignInHelp()),
     vscode.commands.registerCommand('leetcode.signOut', () => signOut()),
     vscode.commands.registerCommand('leetcode.accountMenu', () => accountMenu()),
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      void updateProblemStatus();
+    }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('leetcode.cpp')) {
         resetCompilerCache();
@@ -74,12 +111,14 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration('leetcode.workspace.folder')) {
         provider.reset();
         void provider.loadMore();
+        void updateProblemStatus();
       }
     }),
   );
 
   void refreshStatus();
   void provider.loadMore();
+  void updateProblemStatus();
 }
 
 export function deactivate(): void {
@@ -332,54 +371,52 @@ function showSignInHelp(): void {
 
 async function openProblem(slug?: string): Promise<void> {
   try {
-    const target = slug ?? (await pickProblem());
+    const target = slug ?? (await pickProblemSlug());
     if (!target) {
       return;
     }
 
     const question = await getQuestion(target);
-    lastProblem = { slug: target, question };
     const { uri } = await ensureSolution(question);
 
+    setCurrent({ slug: target, solutionUri: uri });
     await vscode.window.showTextDocument(uri, { preview: false });
     StatementPanel.show(question);
+    void updateProblemStatus();
   } catch (error) {
     report(error);
   }
 }
 
-async function openFile(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (editor && problemRefFromUri(editor.document.uri)) {
-    await vscode.window.showTextDocument(editor.document, { preview: false });
+async function openFile(arg?: unknown): Promise<void> {
+  const ref = await resolveProblem(arg);
+  if (!ref) {
+    promptNoProblem();
     return;
   }
-  if (!lastProblem) {
-    void vscode.window.showWarningMessage('Abre un problema primero.');
-    return;
-  }
-  const { uri } = await ensureSolution(lastProblem.question);
-  await vscode.window.showTextDocument(uri, { preview: false });
+
+  await vscode.window.showTextDocument(ref.solutionUri, { preview: false });
+  setCurrent(ref);
+  void updateProblemStatus();
 }
 
-async function openStatement(): Promise<void> {
-  const ref = await activeProblem();
-  const slug = ref?.slug ?? lastProblem?.slug;
+async function openStatement(arg?: unknown): Promise<void> {
+  const slug = asSlug(arg) ?? (await resolveSlug()) ?? (await pickProblemSlug());
   if (!slug) {
-    void vscode.window.showWarningMessage('Abre un problema primero.');
     return;
   }
+
   try {
     const question = await getQuestion(slug);
-    lastProblem = { slug, question };
     StatementPanel.show(question);
+    void updateProblemStatus();
   } catch (error) {
     report(error);
   }
 }
 
 async function searchProblems(): Promise<void> {
-  const slug = await pickProblem();
+  const slug = await pickProblemSlug();
   if (slug) {
     await openProblem(slug);
   }
@@ -395,12 +432,172 @@ async function dailyChallenge(): Promise<void> {
 }
 
 interface ProblemQuickItem extends vscode.QuickPickItem {
-  slug: string;
+  role?: 'filter' | 'problem' | 'empty';
+  slug?: string;
 }
 
-async function pickProblem(): Promise<string | undefined> {
+type ProblemPick = { kind: 'filter' } | { kind: 'problem'; slug: string };
+
+/** Resuelve el slug sin tocar el disco. */
+async function resolveSlug(arg?: unknown): Promise<string | undefined> {
+  // Un argumento explicito manda: si no identifica una solucion, no adivinamos
+  // con el problema actual (evita ejecutar el problema equivocado).
+  if (arg !== undefined) {
+    return asSlug(arg);
+  }
+
+  const editor = vscode.window.activeTextEditor;
+  if (editor) {
+    const ref = problemRefFromUri(editor.document.uri);
+    if (ref) {
+      return ref.slug;
+    }
+  }
+
+  if (currentSlug) {
+    return currentSlug;
+  }
+
+  for (const visible of vscode.window.visibleTextEditors) {
+    const ref = problemRefFromUri(visible.document.uri);
+    if (ref) {
+      return ref.slug;
+    }
+  }
+
+  const single = await findSingleSolution();
+  return single?.slug;
+}
+
+async function resolveProblem(arg?: unknown): Promise<ProblemRef | undefined> {
+  const slug = await resolveSlug(arg);
+  if (!slug) {
+    return undefined;
+  }
+
+  const question = await getQuestion(slug);
+  const { uri } = await ensureSolution(question);
+  const ref = { slug, solutionUri: uri };
+  setCurrent(ref);
+  return ref;
+}
+
+async function requireProblem(arg?: unknown): Promise<ProblemRef | undefined> {
+  const ref = await resolveProblem(arg);
+  if (ref) {
+    return ref;
+  }
+
+  const choice = await vscode.window.showWarningMessage(
+    'No hay un problema de LeetCode abierto.',
+    'Buscar problema...',
+  );
+  if (!choice) {
+    return undefined;
+  }
+
+  const slug = await pickProblemSlug();
+  if (!slug) {
+    return undefined;
+  }
+
+  const question = await getQuestion(slug);
+  const { uri } = await ensureSolution(question);
+  await vscode.window.showTextDocument(uri, { preview: false });
+  const next = { slug, solutionUri: uri };
+  setCurrent(next);
+  void updateProblemStatus();
+  return next;
+}
+
+function promptNoProblem(): void {
+  void vscode.window
+    .showWarningMessage('No hay un problema de LeetCode abierto.', 'Buscar problema...')
+    .then((choice) => {
+      if (choice) {
+        void openProblem();
+      }
+    });
+}
+
+function setCurrent(ref: ProblemRef): void {
+  currentSlug = ref.slug;
+  void extensionContext.workspaceState.update(CURRENT_PROBLEM_KEY, { slug: ref.slug });
+}
+
+async function updateProblemStatus(): Promise<void> {
+  const slug = await resolveSlug();
+  if (!slug) {
+    problemStatus.hide();
+    return;
+  }
+
+  try {
+    const question = await getQuestion(slug);
+    problemStatus.text = `$(book) ${question.questionId}. ${question.title}`;
+    problemStatus.tooltip = `${question.title} · ${difficultyFromApi(
+      question.difficulty,
+    )}\nClick para ver el enunciado`;
+    problemStatus.show();
+  } catch {
+    problemStatus.hide();
+  }
+}
+
+async function filterProblems(): Promise<void> {
+  const next = await pickFilterState(storedFilters);
+  if (!next) {
+    return;
+  }
+  storedFilters = next;
+  await saveFilters(extensionContext, storedFilters);
+  provider.setFilters(storedFilters);
+}
+
+async function clearProblemFilters(): Promise<void> {
+  if (!hasFilters(storedFilters)) {
+    return;
+  }
+  storedFilters = {};
+  await saveFilters(extensionContext, storedFilters);
+  provider.setFilters(storedFilters);
+}
+
+async function pickProblemSlug(): Promise<string | undefined> {
+  for (;;) {
+    const choice = await showProblemPicker();
+    if (!choice) {
+      return undefined;
+    }
+    if (choice.kind === 'problem') {
+      return choice.slug;
+    }
+
+    const next = await pickFilterState(storedFilters);
+    if (!next) {
+      continue;
+    }
+    storedFilters = next;
+    await saveFilters(extensionContext, storedFilters);
+    provider.setFilters(storedFilters);
+  }
+}
+
+function filterRow(): ProblemQuickItem {
+  return {
+    label: 'Filtrar por dificultad y temas...',
+    description: describeFilters(storedFilters),
+    iconPath: new vscode.ThemeIcon('filter'),
+    role: 'filter',
+  };
+}
+
+function showProblemPicker(): Promise<ProblemPick | undefined> {
   const quickPick = vscode.window.createQuickPick<ProblemQuickItem>();
-  quickPick.placeholder = 'Busca un problema por titulo o numero';
+  quickPick.title = hasFilters(storedFilters)
+    ? `Problemas — ${describeFilters(storedFilters)}`
+    : 'Problemas';
+  quickPick.placeholder = 'Busca un problema por título o número';
   quickPick.matchOnDescription = true;
   quickPick.busy = true;
 
@@ -410,16 +607,39 @@ async function pickProblem(): Promise<string | undefined> {
   const load = async (search: string): Promise<void> => {
     const current = ++sequence;
     try {
-      const page = await listProblems(0, 50, search.trim() || undefined);
+      const page = await listProblems(0, 50, {
+        ...storedFilters,
+        search: search.trim() || undefined,
+      });
       if (current !== sequence) {
         return;
       }
-      quickPick.items = page.questions.map((problem) => ({
-        label: `${problem.frontendQuestionId}. ${problem.title}`,
-        description: problem.difficulty,
-        detail: problem.topicTags.map((tag) => tag.name).join(' · '),
-        slug: problem.titleSlug,
-      }));
+
+      const items: ProblemQuickItem[] = [];
+      if (!search.trim()) {
+        items.push(filterRow());
+      }
+      for (const problem of page.questions) {
+        items.push({
+          label: `${problem.frontendQuestionId}. ${problem.title}`,
+          description: `${difficultyFromApi(problem.difficulty)} · ${problem.acRate.toFixed(1)}%`,
+          detail: problem.topicTags.map((tag) => tag.name).join(' · '),
+          role: 'problem',
+          slug: problem.titleSlug,
+        });
+      }
+      if (page.questions.length === 0) {
+        items.push({
+          label: 'Sin resultados',
+          description: 'Prueba con otros filtros o términos',
+          iconPath: new vscode.ThemeIcon('info'),
+          role: 'empty',
+        });
+      }
+
+      quickPick.items = items;
+      const firstProblem = items.find((item) => item.role === 'problem');
+      quickPick.activeItems = firstProblem ? [firstProblem] : [];
     } catch (error) {
       if (current === sequence) {
         report(error);
@@ -441,40 +661,58 @@ async function pickProblem(): Promise<string | undefined> {
     }, 250);
   });
 
-  return new Promise<string | undefined>((resolve) => {
-    quickPick.onDidAccept(() => {
-      resolve(quickPick.selectedItems[0]?.slug);
-      quickPick.hide();
-    });
-    quickPick.onDidHide(() => {
+  return new Promise<ProblemPick | undefined>((resolve) => {
+    let settled = false;
+    const finish = (value: ProblemPick | undefined): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       if (timer) {
         clearTimeout(timer);
       }
-      resolve(undefined);
       quickPick.dispose();
+      resolve(value);
+    };
+
+    quickPick.onDidAccept(() => {
+      const item = quickPick.selectedItems[0];
+      if (!item) {
+        return;
+      }
+      if (item.role === 'filter') {
+        finish({ kind: 'filter' });
+        return;
+      }
+      if (item.role === 'problem' && item.slug) {
+        finish({ kind: 'problem', slug: item.slug });
+      }
     });
+    quickPick.onDidHide(() => finish(undefined));
+
     quickPick.show();
     void load('');
   });
 }
 
-async function requireActiveProblem(): Promise<ProblemRef | undefined> {
-  const ref = await activeProblem();
-  if (ref) {
-    return ref;
+function asSlug(arg: unknown): string | undefined {
+  if (typeof arg === 'string' && arg.trim()) {
+    return arg.trim();
   }
-
-  const slug = await pickProblem();
-  if (!slug) {
-    return undefined;
+  if (arg instanceof vscode.Uri) {
+    return problemRefFromUri(arg)?.slug;
   }
-
-  const question = await getQuestion(slug);
-  lastProblem = { slug, question };
-  const { uri } = await ensureSolution(question);
-  await vscode.window.showTextDocument(uri, { preview: false });
-  StatementPanel.show(question);
-  return { slug, solutionUri: uri };
+  if (arg && typeof arg === 'object') {
+    const record = arg as { slug?: unknown; problem?: { titleSlug?: unknown } };
+    if (typeof record.slug === 'string') {
+      return record.slug;
+    }
+    // Por si el menu de contexto entrega el nodo del arbol y no el TreeItem.
+    if (typeof record.problem?.titleSlug === 'string') {
+      return record.problem.titleSlug;
+    }
+  }
+  return undefined;
 }
 
 async function currentCode(uri: vscode.Uri): Promise<string> {
@@ -486,8 +724,8 @@ async function currentCode(uri: vscode.Uri): Promise<string> {
   return document.getText();
 }
 
-async function runLocalCommand(): Promise<void> {
-  const ref = await requireActiveProblem();
+async function runLocalCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
   if (!ref) {
     return;
   }
@@ -526,8 +764,8 @@ async function runLocalCommand(): Promise<void> {
   }
 }
 
-async function runRemoteCommand(): Promise<void> {
-  const ref = await requireActiveProblem();
+async function runRemoteCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
   if (!ref) {
     return;
   }
@@ -551,8 +789,8 @@ async function runRemoteCommand(): Promise<void> {
   }
 }
 
-async function submitCommand(): Promise<void> {
-  const ref = await requireActiveProblem();
+async function submitCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
   if (!ref) {
     return;
   }

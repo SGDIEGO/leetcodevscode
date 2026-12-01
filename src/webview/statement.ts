@@ -73,10 +73,10 @@ function render(question: Question): string {
   <div class="toolbar">
     <h1>${question.questionId}. ${question.title}</h1>
     ${badge(question.difficulty)}
-    <button data-action="open">Abrir archivo</button>
-    <button class="secondary" data-action="local">Probar local</button>
-    <button class="secondary" data-action="run">Ejecutar en LeetCode</button>
-    <button data-action="submit">Enviar</button>
+    <button data-action="open" title="Abre la solucion de este problema en el editor">Abrir archivo</button>
+    <button class="secondary" data-action="local" title="Compila con g++ y ejecuta los ejemplos en tu equipo. No envia nada a LeetCode.">Probar local</button>
+    <button class="secondary" data-action="run" title="Ejecuta contra el juez con los ejemplos. No cuenta como envio.">Ejecutar en LeetCode</button>
+    <button data-action="submit" title="Envia la solucion y obtiene el veredicto definitivo.">Enviar</button>
   </div>
   <div class="meta">${tags}</div>
   ${paid}
@@ -84,8 +84,9 @@ function render(question: Question): string {
   ${hints}
 <script nonce="${n}">
   const api = acquireVsCodeApi();
+  const slug = ${JSON.stringify(question.titleSlug)};
   document.querySelectorAll('button[data-action]').forEach((button) => {
-    button.addEventListener('click', () => api.postMessage({ type: button.dataset.action }));
+    button.addEventListener('click', () => api.postMessage({ type: button.dataset.action, slug }));
   });
 </script>
 </body>
@@ -96,33 +97,33 @@ export class StatementPanel {
   private static panel: vscode.WebviewPanel | undefined;
 
   static show(question: Question): void {
-    const column = vscode.window.activeTextEditor?.viewColumn ?? vscode.ViewColumn.One;
-
     if (StatementPanel.panel) {
-      StatementPanel.panel.reveal(column);
+      // Mantiene su columna y no roba el foco al editor de la solucion.
+      StatementPanel.panel.reveal(undefined, true);
     } else {
       const panel = vscode.window.createWebviewPanel(
         'leetcode.statement',
         'LeetCode',
-        column,
+        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
         { enableScripts: true, retainContextWhenHidden: true },
       );
       panel.onDidDispose(() => {
         StatementPanel.panel = undefined;
       });
-      panel.webview.onDidReceiveMessage((message: { type?: string }) => {
+      panel.webview.onDidReceiveMessage((message: { type?: string; slug?: string }) => {
+        const slug = message?.slug;
         switch (message?.type) {
           case 'open':
-            void vscode.commands.executeCommand('leetcode.openFile');
+            void vscode.commands.executeCommand('leetcode.openFile', slug);
             break;
           case 'local':
-            void vscode.commands.executeCommand('leetcode.runLocal');
+            void vscode.commands.executeCommand('leetcode.runLocal', slug);
             break;
           case 'run':
-            void vscode.commands.executeCommand('leetcode.runRemote');
+            void vscode.commands.executeCommand('leetcode.runRemote', slug);
             break;
           case 'submit':
-            void vscode.commands.executeCommand('leetcode.submit');
+            void vscode.commands.executeCommand('leetcode.submit', slug);
             break;
         }
       });

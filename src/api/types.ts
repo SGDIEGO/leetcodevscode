@@ -9,6 +9,19 @@ export interface TopicTag {
   slug: string;
 }
 
+export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
+
+/** Filtros que se persisten y comparten el arbol y el buscador. */
+export interface FilterState {
+  difficulty?: Difficulty;
+  tags?: string[];
+}
+
+/** Filtros que viajan a la API en cada peticion. */
+export interface ProblemFilters extends FilterState {
+  search?: string;
+}
+
 export interface Question {
   questionId: string;
   title: string;

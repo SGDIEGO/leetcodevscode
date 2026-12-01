@@ -39,6 +39,21 @@ public:
 };
 `;
 
+export function solutionUri(question: Question): vscode.Uri {
+  return vscode.Uri.joinPath(problemDir(question), SOLUTION_NAME);
+}
+
+/** Devuelve la solucion solo si ya existe; no crea archivos. */
+export async function existingSolution(question: Question): Promise<vscode.Uri | undefined> {
+  const uri = solutionUri(question);
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return uri;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function ensureSolution(
   question: Question,
 ): Promise<{ uri: vscode.Uri; created: boolean }> {
@@ -86,6 +101,24 @@ export async function activeProblem(): Promise<ProblemRef | undefined> {
     }
   }
   return undefined;
+}
+
+/**
+ * Ultimo recurso antes de preguntar: si el workspace solo tiene una solucion,
+ * es casi seguro la que el usuario quiere usar.
+ */
+export async function findSingleSolution(): Promise<ProblemRef | undefined> {
+  const base = solutionsDir();
+  if (!base) {
+    return undefined;
+  }
+  const files = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(base, '**/solution.cpp'),
+  );
+  if (files.length !== 1) {
+    return undefined;
+  }
+  return problemRefFromUri(files[0]);
 }
 
 export async function loadProblem(slug: string): Promise<Question> {

@@ -9,7 +9,7 @@ plantilla, pruebas locales con `g++` y envío al juez real.
 
 MVP funcional. Lo que ya funciona:
 
-- Lista de problemas paginada, búsqueda y reto diario.
+- Lista de problemas paginada, búsqueda con filtros por dificultad y temas, y reto diario.
 - Enunciado en un panel con pistas y etiquetas.
 - Generación del archivo `solution.cpp` a partir de la plantilla oficial.
 - **Runner local** en C++: compila, ejecuta los ejemplos y compara resultados.
@@ -64,6 +64,34 @@ navegador.
 
 Las soluciones se guardan en `leetcode/<id>-<slug>/solution.cpp` dentro del workspace.
 
+### Filtros
+
+El árbol y el buscador comparten los mismos filtros: dificultad y temas.
+
+- En el árbol, la primera fila es **Filtros: ...**. Al hacer click se abre el selector; el icono
+  de borrar limpia los filtros.
+- En el buscador (`LeetCode: Buscar problema`), la primera fila es **Filtrar por dificultad y
+  temas...**. Aparece cuando el campo de búsqueda está vacío.
+- Varios temas se combinan con **AND**: el problema debe tener todos los temas elegidos.
+- Los filtros se guardan por workspace: al reiniciar VS Code siguen aplicados.
+- El catálogo incluye 173 temas. Se excluyen `Database` y `Shell` porque LeetCode no ofrece C++
+  para ellos; `Concurrency` sí se incluye.
+
+### Qué hace cada botón
+
+El enunciado se abre al lado de la solución y los botones actúan sobre **ese** problema, aunque
+tengas otra solución abierta:
+
+| Botón | Qué hace |
+|---|---|
+| Abrir archivo | Abre la solución de ese problema en el editor |
+| Probar local | Compila con `g++` y ejecuta los ejemplos en tu equipo. No llama a LeetCode |
+| Ejecutar en LeetCode | Corre contra el juez con los ejemplos. No cuenta como envío |
+| Enviar | Envía la solución y devuelve el veredicto definitivo |
+
+Los comandos de la barra del editor también aceptan el archivo de solución (`solution.cpp`) y
+resuelven el problema por la ruta, por el editor activo o por el último problema abierto.
+
 ## Cómo funciona el runner local
 
 El archivo que editas es exactamente la plantilla de LeetCode: solo la clase `Solution`, sin
@@ -98,6 +126,7 @@ que no es el primero, etc.) pueden dar falsos negativos. **Solo "Enviar" da el v
 npm install
 npm run build      # esbuild -> dist/extension.js
 npm run typecheck
+npm run test       # árbol de problemas con vscode/API simulados
 npm run watch
 ```
 
@@ -117,12 +146,18 @@ ejecuta y compara. Si pasa, el pipeline local funciona con el formato actual de 
 ### Verificar la API de LeetCode
 
 ```powershell
-$env:LEETCODE_SESSION="..."
-node scripts/spike.mjs
+npm run check:api
 ```
 
-Recorre sesión, GraphQL, enunciado, ejecución remota y polling. Si esto falla por Cloudflare,
+Valida sin sesión las cinco queries (listado, filtros por dificultad y temas, enunciado,
+`userStatus`, reto diario) y reconstruye el catálogo de temas. Si esto falla por Cloudflare,
 el resto de la extensión tampoco funcionará.
+
+El catálogo empaquetado se regenera con:
+
+```powershell
+npm run gen:tags
+```
 
 ## Estructura
 

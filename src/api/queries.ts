@@ -1,6 +1,8 @@
 // Queries y construccion de variables, sin dependencias de VS Code.
 // Vive aparte para poder verificarlas contra la API real desde scripts/.
 
+import type { ProblemFilters } from './types';
+
 export const QUESTION_QUERY = `
 query questionData($titleSlug: String!) {
   question(titleSlug: $titleSlug) {
@@ -39,6 +41,23 @@ query problemsetQuestionList($categorySlug: String, $limit: Int, $skip: Int, $fi
   }
 }`;
 
+/**
+ * Query ligera para construir el catalogo de temas: solo necesitamos los
+ * topicTags de cada problema, no el resto de metadatos.
+ */
+export const PROBLEM_TAGS_QUERY = `
+query problemsetTopicTags($limit: Int, $skip: Int) {
+  problemsetQuestionList: questionList(
+    categorySlug: ""
+    limit: $limit
+    skip: $skip
+    filters: {}
+  ) {
+    total: totalNum
+    questions: data { topicTags { name slug } }
+  }
+}`;
+
 export const USER_STATUS_QUERY = `
 query globalData {
   userStatus { isSignedIn username }
@@ -63,18 +82,31 @@ export interface ProblemListVariables {
 /**
  * `filters` es OBLIGATORIO para el resolver de LeetCode: si se omite (o llega
  * null) falla con "missing 1 required positional argument: 'filters'".
- * Por eso nunca se envia undefined: el caso sin busqueda usa `{}`.
+ * Por eso nunca se envia undefined: el caso sin filtros usa `{}`.
+ *
+ * Los temas se combinan con AND (el problema debe tener todos los slugs).
  */
 export function listProblemsVariables(
   skip: number,
   limit: number,
-  search?: string,
+  filters: ProblemFilters = {},
 ): ProblemListVariables {
-  const term = search?.trim();
+  const apiFilters: Record<string, unknown> = {};
+  const term = filters.search?.trim();
+  if (term) {
+    apiFilters.searchKeywords = term;
+  }
+  if (filters.difficulty) {
+    apiFilters.difficulty = filters.difficulty;
+  }
+  if (filters.tags?.length) {
+    apiFilters.tags = filters.tags;
+  }
+
   return {
     categorySlug: '',
     limit,
     skip,
-    filters: term ? { searchKeywords: term } : {},
+    filters: apiFilters,
   };
 }

@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "diegodev",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,24 @@
         "command": "leetcode.searchProblems",
         "title": "LeetCode: Buscar problema",
         "icon": "$(search)"
+      },
+      {
+        "command": "leetcode.openProblem",
+        "title": "LeetCode: Abrir problema"
+      },
+      {
+        "command": "leetcode.openFile",
+        "title": "LeetCode: Abrir archivo de solucion"
+      },
+      {
+        "command": "leetcode.filterProblems",
+        "title": "LeetCode: Filtrar problemas",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "leetcode.clearProblemFilters",
+        "title": "LeetCode: Limpiar filtros",
+        "icon": "$(clear-all)"
       },
       {
         "command": "leetcode.dailyChallenge",
@@ -122,22 +140,27 @@
           "command": "leetcode.openStatement",
           "when": "view == leetcode.problems && viewItem == leetcode.problem",
           "group": "inline@1"
+        },
+        {
+          "command": "leetcode.clearProblemFilters",
+          "when": "view == leetcode.problems && viewItem == leetcode.filters.active",
+          "group": "inline@1"
         }
       ],
       "editor/title": [
         {
           "command": "leetcode.runLocal",
-          "when": "resourceLangId == cpp",
+          "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
           "group": "navigation@10"
         },
         {
           "command": "leetcode.runRemote",
-          "when": "resourceLangId == cpp",
+          "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
           "group": "navigation@11"
         },
         {
           "command": "leetcode.submit",
-          "when": "resourceLangId == cpp",
+          "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
           "group": "navigation@12"
         }
       ]
@@ -190,6 +213,9 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
+    "test": "npx tsc && node scripts/test-provider.cjs",
+    "check:api": "npx tsc && node scripts/check-api.mjs",
+    "gen:tags": "npx tsc && node scripts/gen-tags.mjs",
     "package": "npx --yes @vscode/vsce package"
   },
   "devDependencies": {

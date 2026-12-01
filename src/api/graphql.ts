@@ -3,11 +3,12 @@ import { request } from './base';
 import {
   DAILY_QUERY,
   PROBLEM_LIST_QUERY,
+  PROBLEM_TAGS_QUERY,
   QUESTION_QUERY,
   USER_STATUS_QUERY,
   listProblemsVariables,
 } from './queries';
-import type { ProblemPage, Question } from './types';
+import type { ProblemFilters, ProblemPage, Question, TopicTag } from './types';
 
 const QUESTION_TTL = 30 * 24 * 60 * 60 * 1000;
 
@@ -51,12 +52,26 @@ export async function getQuestion(slug: string, force = false): Promise<Question
 export async function listProblems(
   skip: number,
   limit: number,
-  search?: string,
+  filters: ProblemFilters = {},
 ): Promise<ProblemPage> {
   const data = await gql<{ problemsetQuestionList: ProblemPage }>(
     PROBLEM_LIST_QUERY,
-    listProblemsVariables(skip, limit, search) as unknown as Record<string, unknown>,
+    listProblemsVariables(skip, limit, filters) as unknown as Record<string, unknown>,
   );
+  return data.problemsetQuestionList;
+}
+
+export interface ProblemTagsPage {
+  total: number;
+  questions: { topicTags: TopicTag[] }[];
+}
+
+/** Pagina el listado completo pidiendo solo los topicTags (catalogo de temas). */
+export async function listProblemTags(skip: number, limit: number): Promise<ProblemTagsPage> {
+  const data = await gql<{ problemsetQuestionList: ProblemTagsPage }>(PROBLEM_TAGS_QUERY, {
+    skip,
+    limit,
+  });
   return data.problemsetQuestionList;
 }
 
