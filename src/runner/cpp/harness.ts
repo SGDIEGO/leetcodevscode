@@ -256,6 +256,9 @@ export function generateHarness(
   const mainCpp = [
     '// Generado por LeetCode Workbench. No editar: se regenera en cada ejecucion.',
     '#include "lc_harness.hpp"',
+    // LeetCode compila con los nombres de la libreria estandar al alcance; sin
+    // esto, la plantilla oficial (`string`, `vector` sin `std::`) no compila.
+    'using namespace std;',
     '',
     ...(defs.length ? [defs.join('\n\n'), ''] : []),
     `#include ${cppString(solutionPath)}`,

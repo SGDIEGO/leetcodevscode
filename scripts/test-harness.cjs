@@ -1,0 +1,153 @@
+// Pruebas del generador de harness C++: el codigo generado debe compilar con
+// la plantilla oficial de LeetCode (tipos sin std::) y ejecutar los ejemplos.
+// Ejecuta sobre out/:  npx tsc && node scripts/test-harness.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const { generateHarness } = require(path.join(__dirname, '..', 'out', 'runner', 'cpp', 'harness.js'));
+
+const SOLUTION = `class Solution {
+public:
+    bool isValid(string s) {
+        stack<char> open;
+        for (char c : s) {
+            if (c == '(' || c == '[' || c == '{') open.push(c);
+            else {
+                if (open.empty()) return false;
+                char top = open.top();
+                if ((c == ')' && top != '(') || (c == ']' && top != '[') || (c == '}' && top != '{')) return false;
+                open.pop();
+            }
+        }
+        return open.empty();
+    }
+};
+`;
+
+function question() {
+  return {
+    questionId: '20',
+    questionFrontendId: '20',
+    title: 'Valid Parentheses',
+    titleSlug: 'valid-parentheses',
+    difficulty: 'Easy',
+    content: '<p>Ejemplos</p>',
+    hints: [],
+    exampleTestcaseList: ['"()"', '"()[]{}"', '"(]"'],
+    metaData: JSON.stringify({
+      name: 'isValid',
+      params: [{ name: 's', type: 'string' }],
+      return: { type: 'boolean' },
+    }),
+    codeSnippets: [
+      {
+        langSlug: 'cpp',
+        code: 'class Solution {\npublic:\n    bool isValid(string s) {\n        \n    }\n};\n',
+      },
+    ],
+    topicTags: [],
+    isPaidOnly: false,
+  };
+}
+
+function compiler() {
+  const candidates = [
+    process.env.LEETCODE_CPP,
+    'C:/msys64/ucrt64/bin/g++.exe',
+    'g++',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ['--version'], { stdio: 'pipe' });
+      return candidate;
+    } catch {
+      // siguiente candidato
+    }
+  }
+  return undefined;
+}
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+test('el main generado expone la libreria estandar como LeetCode', () => {
+  const solutionPath = path.join('C:', 'tmp', 'solution.cpp');
+  const harness = generateHarness(question(), solutionPath, SOLUTION);
+
+  const usingIndex = harness.mainCpp.indexOf('using namespace std;');
+  const includeIndex = harness.mainCpp.indexOf('#include');
+  assert.ok(usingIndex > 0, 'falta using namespace std;');
+  assert.ok(
+    harness.mainCpp.lastIndexOf('#include', usingIndex) >= includeIndex,
+    'el include del harness debe ir antes del using',
+  );
+  assert.ok(
+    harness.mainCpp.indexOf(`#include "${solutionPath.replaceAll('\\', '/')}"`) > usingIndex,
+    'la solucion debe incluirse despues del using',
+  );
+});
+
+test('compila y ejecuta los ejemplos con g++', () => {
+  const gpp = compiler();
+  if (!gpp) {
+    console.log('      (omitido: no hay g++ en PATH ni en C:/msys64/ucrt64/bin)');
+    return;
+  }
+
+  const dir = path.join(process.env.TEMP || '.', 'lc-harness-test');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+
+  const solutionPath = path.join(dir, 'solution.cpp').replaceAll('\\', '/');
+  fs.writeFileSync(solutionPath, SOLUTION, 'utf8');
+
+  const harness = generateHarness(question(), solutionPath, SOLUTION);
+  fs.writeFileSync(path.join(dir, 'main.cpp'), harness.mainCpp, 'utf8');
+  fs.writeFileSync(path.join(dir, 'cases.json'), harness.casesJson, 'utf8');
+  fs.copyFileSync(
+    path.join(__dirname, '..', 'lc_harness', 'lc_harness.hpp'),
+    path.join(dir, 'lc_harness.hpp'),
+  );
+
+  const exe = path.join(dir, 'run.exe');
+  let compile;
+  try {
+    compile = { ok: true, output: execFileSync(gpp, ['main.cpp', '-o', exe, '-O2'], { cwd: dir, encoding: 'utf8' }) };
+  } catch (error) {
+    compile = { ok: false, output: [error.stdout, error.stderr].filter(Boolean).join('\n') };
+  }
+  assert.ok(compile.ok, `no compila:\n${compile.output}`);
+
+  execFileSync(exe, [path.join(dir, 'cases.json'), path.join(dir, 'results.jsonl')], { cwd: dir });
+  const results = fs
+    .readFileSync(path.join(dir, 'results.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+
+  assert.deepEqual(
+    results.map((line) => [line.actual, line.error]),
+    [
+      ['true', ''],
+      ['true', ''],
+      ['false', ''],
+    ],
+  );
+});
+
+(async () => {
+  let failures = 0;
+  for (const { name, fn } of tests) {
+    try {
+      await fn();
+      console.log(`OK    ${name}`);
+    } catch (error) {
+      failures += 1;
+      console.log(`FALLO ${name}\n      ${error.message}`);
+    }
+  }
+  console.log(failures === 0 ? '\nHarness OK' : `\n${failures} fallo(s)`);
+  process.exit(failures === 0 ? 0 : 1);
+})();

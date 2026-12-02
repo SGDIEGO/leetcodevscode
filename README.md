@@ -5,6 +5,16 @@ plantilla, pruebas locales con `g++` y envío al juez real.
 
 > No está afiliada a LeetCode.
 
+## Capturas
+
+La lista de problemas con sus filtros, la plantilla oficial y el enunciado en el mismo panel:
+
+![Lista de problemas, solución y enunciado](https://raw.githubusercontent.com/SGDIEGO/leetcodevscode/main/media/screenshots/problems.png)
+
+El runner local compila con `g++` y compara cada ejemplo, sin enviar nada a LeetCode:
+
+![Resultado del runner local](https://raw.githubusercontent.com/SGDIEGO/leetcodevscode/main/media/screenshots/local-run.png)
+
 ## Estado
 
 MVP funcional. Lo que ya funciona:

@@ -402,7 +402,7 @@ async function openProblem(slug?: string): Promise<void> {
     const { uri } = await ensureSolution(question);
 
     setCurrent({ slug: target, solutionUri: uri });
-    await vscode.window.showTextDocument(uri, { preview: false });
+    await vscode.window.showTextDocument(uri, { preview: false, viewColumn: solutionColumn() });
     StatementPanel.show(question);
     void updateProblemStatus();
   } catch (error) {
@@ -417,9 +417,25 @@ async function openFile(arg?: unknown): Promise<void> {
     return;
   }
 
-  await vscode.window.showTextDocument(ref.solutionUri, { preview: false });
+  await vscode.window.showTextDocument(ref.solutionUri, {
+    preview: false,
+    viewColumn: solutionColumn(),
+  });
   setCurrent(ref);
   void updateProblemStatus();
+}
+
+/**
+ * Columna donde vive el codigo. Si el usuario tiene el enunciado enfocado,
+ * abrir el archivo ahi lo escondería detras del webview.
+ */
+function solutionColumn(): vscode.ViewColumn {
+  for (const editor of vscode.window.visibleTextEditors) {
+    if (problemRefFromUri(editor.document.uri)) {
+      return editor.viewColumn ?? vscode.ViewColumn.One;
+    }
+  }
+  return vscode.ViewColumn.One;
 }
 
 async function openStatement(arg?: unknown): Promise<void> {

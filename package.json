@@ -235,7 +235,7 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs",
+    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs && node scripts/test-harness.cjs",
     "check:api": "npx tsc && node scripts/check-api.mjs",
     "gen:tags": "npx tsc && node scripts/gen-tags.mjs",
     "package": "npx --yes @vscode/vsce package"
