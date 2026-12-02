@@ -104,14 +104,15 @@ El árbol y el buscador comparten los mismos filtros: dificultad y temas.
 ### Qué hace cada botón
 
 El enunciado se abre al lado de la solución y los botones actúan sobre **ese** problema, aunque
-tengas otra solución abierta:
+tengas otra solución abierta. En la barra del enunciado son iconos: pasa el ratón por encima para
+ver qué hace cada uno.
 
-| Botón | Qué hace |
-|---|---|
-| Abrir archivo | Abre la solución de ese problema en el editor |
-| Probar local | Compila con `g++` y ejecuta los ejemplos en tu equipo. No llama a LeetCode |
-| Ejecutar en LeetCode | Corre contra el juez con los ejemplos. No cuenta como envío |
-| Enviar | Envía la solución y devuelve el veredicto definitivo |
+| Icono | Acción | Qué hace |
+|---|---|---|
+| Documento | Abrir archivo | Abre la solución de ese problema en el editor |
+| Terminal | Probar local | Compila con `g++` y ejecuta los ejemplos en tu equipo. No llama a LeetCode |
+| ▶ en círculo | Ejecutar en LeetCode | Corre contra el juez con los ejemplos. No cuenta como envío |
+| Avión de papel | Enviar | Envía la solución y devuelve el veredicto definitivo |
 
 Los comandos de la barra del editor también aceptan el archivo de solución (`solution.cpp`) y
 resuelven el problema por la ruta, por el editor activo o por el último problema abierto.
