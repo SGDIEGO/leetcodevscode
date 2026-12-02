@@ -199,9 +199,47 @@ lc_harness/   runtime de C++ que se copia en cada compilación
 
 ## Publicar
 
-1. Crea el publisher `diegodev` en el Marketplace (o cambia `publisher` en `package.json`).
-2. `npx @vscode/vsce package`
-3. `npx @vscode/vsce publish -p <token>`
+### Una sola vez: cuenta y publisher
+
+1. Entra en <https://marketplace.visualstudio.com/manage> con una cuenta Microsoft (sirve la
+   misma de GitHub si la vinculas).
+2. **Create publisher** con el ID `diegodev`, que es el que ya usa `package.json`. Si el ID está
+   ocupado, cambia `publisher` por el tuyo.
+3. Abre <https://dev.azure.com> → *User settings* → **Personal access tokens** → **New token**:
+   *Organization* `All accessible organizations`, *Scopes* `Marketplace` → `Manage`.
+   Copia el token (solo se muestra una vez).
+
+### Token y publicación
+
+```powershell
+cd C:\Users\diego\projects\leetcodevscode
+npx --yes @vscode/vsce@latest login diegodev   # pega el token del paso anterior
+npx --yes @vscode/vsce@latest publish
+```
+
+`publish` ejecuta `vscode:prepublish` (compila `dist/`), empaqueta y sube la versión de
+`package.json`. La ficha tarda unos minutos en aparecer en el Marketplace.
+
+Para siguientes versiones:
+
+```powershell
+npx --yes @vscode/vsce@latest publish patch   # 0.6.0 -> 0.6.1 (también minor / major)
+```
+
+### Comprobar antes de subir
+
+```powershell
+npx --yes @vscode/vsce@latest ls        # qué archivos entran en el .vsix
+npx --yes @vscode/vsce@latest package   # genera el .vsix sin publicar
+code --install-extension leetcode-workbench-0.6.0.vsix --force
+```
+
+## Privacidad
+
+La extensión no recoge telemetría ni envía nada a servidores propios. Solo habla con
+`leetcode.com` con la sesión del usuario, que se guarda cifrada por VS Code en `secrets` y se
+mantiene en el perfil de Chrome dedicado del equipo. No se comparten cookies ni datos con
+terceros.
 
 ## Licencia
 

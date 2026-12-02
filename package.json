@@ -5,9 +5,18 @@
   "version": "0.6.0",
   "publisher": "diegodev",
   "license": "MIT",
+  "icon": "media/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/SGDIEGO/leetcodevscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SGDIEGO/leetcodevscode/issues"
+  },
+  "homepage": "https://github.com/SGDIEGO/leetcodevscode#readme",
+  "galleryBanner": {
+    "color": "#1f2430",
+    "theme": "dark"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -31,7 +40,9 @@
       "description": "El runner local compila y ejecuta el codigo del workspace."
     }
   },
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -220,6 +231,7 @@
     }
   },
   "scripts": {
+    "vscode:prepublish": "npm run build",
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
