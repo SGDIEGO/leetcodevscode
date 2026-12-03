@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { generateHarness } = require(path.join(__dirname, '..', 'out', 'runner', 'cpp', 'harness.js'));
+const { generateHarness, normalizeTypeName } = require(path.join(__dirname, '..', 'out', 'runner', 'cpp', 'harness.js'));
 
 const SOLUTION = `class Solution {
 public:
@@ -86,6 +86,112 @@ test('el main generado expone la libreria estandar como LeetCode', () => {
   assert.ok(
     harness.mainCpp.indexOf(`#include "${solutionPath.replaceAll('\\', '/')}"`) > usingIndex,
     'la solucion debe incluirse despues del using',
+  );
+});
+
+test('normaliza los tipos con genericos (list<...>)', () => {
+  assert.equal(normalizeTypeName('list<integer>'), 'integer[]');
+  assert.equal(normalizeTypeName('list<list<integer>>'), 'integer[][]');
+  assert.equal(normalizeTypeName('list<string>'), 'string[]');
+  assert.equal(normalizeTypeName('integer[][]'), 'integer[][]');
+});
+
+function swapsQuestion() {
+  return {
+    questionId: '1308',
+    questionFrontendId: '1202',
+    title: 'Smallest String With Swaps',
+    titleSlug: 'smallest-string-with-swaps',
+    difficulty: 'Medium',
+    content: '<p>Ejemplos</p>',
+    hints: [],
+    exampleTestcaseList: ['"dcab"\n[[0,3],[1,2]]', '"dcab"\n[[0,3],[1,2],[0,2]]'],
+    metaData: JSON.stringify({
+      name: 'smallestStringWithSwaps',
+      params: [
+        { name: 's', type: 'string' },
+        { name: 'pairs', type: 'list<list<integer>>' },
+      ],
+      return: { type: 'string' },
+    }),
+    codeSnippets: [
+      {
+        langSlug: 'cpp',
+        code: 'class Solution {\npublic:\n    string smallestStringWithSwaps(string s, vector<vector<int>>& pairs) {\n        \n    }\n};\n',
+      },
+    ],
+    topicTags: [],
+    isPaidOnly: false,
+  };
+}
+
+const SWAPS_SOLUTION = `class Solution {
+public:
+    string smallestStringWithSwaps(string s, vector<vector<int>>& pairs) {
+        int n = (int)s.size();
+        vector<int> parent(n);
+        for (int i = 0; i < n; i++) parent[i] = i;
+        function<int(int)> find = [&](int x) { return parent[x] == x ? x : parent[x] = find(parent[x]); };
+        for (auto& p : pairs) parent[find(p[0])] = find(p[1]);
+        unordered_map<int, vector<char>> groups;
+        for (int i = 0; i < n; i++) groups[find(i)].push_back(s[i]);
+        for (auto& entry : groups) sort(entry.second.begin(), entry.second.end());
+        string res(n, ' ');
+        for (int i = 0; i < n; i++) {
+            auto& chars = groups[find(i)];
+            res[i] = chars.front();
+            chars.erase(chars.begin());
+        }
+        return res;
+    }
+};
+`;
+
+test('soporta list<list<integer>> (Smallest String With Swaps)', () => {
+  const gpp = compiler();
+  if (!gpp) {
+    console.log('      (omitido: no hay g++ en PATH ni en C:/msys64/ucrt64/bin)');
+    return;
+  }
+
+  const dir = path.join(process.env.TEMP || '.', 'lc-harness-test-swaps');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+
+  const solutionPath = path.join(dir, 'solution.cpp').replaceAll('\\', '/');
+  fs.writeFileSync(solutionPath, SWAPS_SOLUTION, 'utf8');
+
+  const harness = generateHarness(swapsQuestion(), solutionPath, SWAPS_SOLUTION);
+  assert.match(harness.mainCpp, /lc::to_int_mat\(c\.at\(1\)\)/);
+  fs.writeFileSync(path.join(dir, 'main.cpp'), harness.mainCpp, 'utf8');
+  fs.writeFileSync(path.join(dir, 'cases.json'), harness.casesJson, 'utf8');
+  fs.copyFileSync(
+    path.join(__dirname, '..', 'lc_harness', 'lc_harness.hpp'),
+    path.join(dir, 'lc_harness.hpp'),
+  );
+
+  const exe = path.join(dir, 'run.exe');
+  let compile;
+  try {
+    compile = { ok: true, output: execFileSync(gpp, ['main.cpp', '-o', exe, '-O2'], { cwd: dir, encoding: 'utf8' }) };
+  } catch (error) {
+    compile = { ok: false, output: [error.stdout, error.stderr].filter(Boolean).join('\n') };
+  }
+  assert.ok(compile.ok, `no compila:\n${compile.output}`);
+
+  execFileSync(exe, [path.join(dir, 'cases.json'), path.join(dir, 'results.jsonl')], { cwd: dir });
+  const results = fs
+    .readFileSync(path.join(dir, 'results.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+
+  assert.deepEqual(
+    results.map((line) => [line.actual, line.error]),
+    [
+      ['"bacd"', ''],
+      ['"abcd"', ''],
+    ],
   );
 });
 

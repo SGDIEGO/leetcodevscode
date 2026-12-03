@@ -60,6 +60,26 @@ export class UnsupportedProblemError extends Error {
   }
 }
 
+/**
+ * LeetCode publica los tipos en dos formatos: el antiguo (`integer[]`,
+ * `integer[][]`) y el actual con genericos (`list<integer>`,
+ * `list<list<integer>>`). Se normaliza el segundo a la forma con corchetes
+ * para poder resolverlo contra TYPES.
+ */
+export function normalizeTypeName(type: string): string {
+  const trimmed = type.trim();
+  const list = /^list<(.+)>$/i.exec(trimmed);
+  return list ? `${normalizeTypeName(list[1])}[]` : trimmed;
+}
+
+function resolveType(type: string, kind: 'parametro' | 'retorno' = 'parametro'): TypeInfo {
+  const info = TYPES[normalizeTypeName(type)];
+  if (!info) {
+    throw new UnsupportedProblemError(`Tipo de ${kind} no soportado: ${type}`);
+  }
+  return info;
+}
+
 export interface GeneratedHarness {
   mainCpp: string;
   casesJson: string;
@@ -208,15 +228,11 @@ export function generateHarness(
 
   const params = meta.params;
   for (const param of params) {
-    if (!TYPES[param.type]) {
-      throw new UnsupportedProblemError(`Tipo de parametro no soportado: ${param.type}`);
-    }
+    resolveType(param.type);
   }
 
   const returnType = meta.return?.type ?? 'void';
-  if (returnType !== 'void' && !TYPES[returnType]) {
-    throw new UnsupportedProblemError(`Tipo de retorno no soportado: ${returnType}`);
-  }
+  const returnInfo = returnType === 'void' ? undefined : resolveType(returnType, 'retorno');
 
   const { inputs, expectations } = splitExamples(question, params.length);
   const source = solutionCode || question.codeSnippets.find((s) => s.langSlug === 'cpp')?.code || '';
@@ -234,7 +250,7 @@ export function generateHarness(
   }
 
   const decls = params
-    .map((param, i) => `      auto p${i} = lc::${TYPES[param.type].parse}(c.at(${i}));`)
+    .map((param, i) => `      auto p${i} = lc::${resolveType(param.type).parse}(c.at(${i}));`)
     .join('\n');
   const args = params.map((_, i) => `p${i}`).join(', ');
 
@@ -250,7 +266,7 @@ export function generateHarness(
       : [
           `      Solution sol;`,
           `      auto r = sol.${meta.name}(${args});`,
-          `      out.emit((int)i, lc::${TYPES[returnType].dump}(r), "");`,
+          `      out.emit((int)i, lc::${returnInfo!.dump}(r), "");`,
         ];
 
   const mainCpp = [
