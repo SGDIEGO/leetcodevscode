@@ -151,6 +151,43 @@ panel **LeetCode**.
 
 La depuración es siempre local: los breakpoints van sobre tus ejemplos, no sobre el juez remoto.
 
+### IntelliSense: clangd y cpptools
+
+La plantilla de LeetCode no lleva `#include` ni `using namespace std;` porque su editor los
+inyecta. Fuera de la web, clangd y cpptools marcan `string`, `vector`, etc. como errores. La
+combinación recomendada es **clangd como servidor de lenguaje y cpptools solo como depurador**:
+
+1. Desactiva el IntelliSense de cpptools para no duplicar diagnósticos y dile a clangd que
+   consulte el compilador de MSYS2 (`settings.json`):
+
+   ```json
+   "C_Cpp.intelliSenseEngine": "disabled",
+   "clangd.arguments": ["--query-driver=C:/msys64/ucrt64/bin/*"]
+   ```
+
+2. Crea `%LocalAppData%\clangd\config.yaml` para que clangd use ese compilador y anticipe los
+   includes de LeetCode solo dentro de la carpeta de soluciones:
+
+   ```yaml
+   If:
+     PathMatch: '.*/leetcode/.*\.(cpp|cc|h|hpp)'
+   CompileFlags:
+     Compiler: "C:/msys64/ucrt64/bin/g++.exe"
+     Add: [-std=gnu++20, -include, "C:/Users/TU_USUARIO/AppData/Local/clangd/leetcode-prelude.h"]
+   ```
+
+3. Crea `%LocalAppData%\clangd\leetcode-prelude.h` con lo que LeetCode da por hecho:
+
+   ```cpp
+   #pragma once
+   #include <bits/stdc++.h>
+   using namespace std;
+   ```
+
+Con esto, un archivo que solo contiene `class Solution` queda sin subrayados, y los proyectos
+fuera de una carpeta `leetcode/` siguen con el análisis estricto de clangd. Si cambias
+`leetcode.workspace.folder`, ajusta el patrón `PathMatch`.
+
 ## Cómo funciona el runner local
 
 El archivo que editas es exactamente la plantilla de LeetCode: solo la clase `Solution`, sin
