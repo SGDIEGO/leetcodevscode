@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Question } from '../../api/types';
-import { generateHarness } from './harness';
+import { generateHarness, type GeneratedHarness } from './harness';
 
 export interface LocalRunOptions {
   compiler: string;
@@ -11,6 +11,23 @@ export interface LocalRunOptions {
   timeoutMs: number;
   harnessDir: vscode.Uri;
   cacheDir: vscode.Uri;
+}
+
+export interface BuildOptions {
+  compiler: string;
+  flags: string[];
+  harnessDir: vscode.Uri;
+  cacheDir: vscode.Uri;
+  /** run.exe / debug.exe: mantiene separados los binarios de cada modo. */
+  exeName: string;
+}
+
+export interface BuildArtifacts {
+  harness: GeneratedHarness;
+  buildDir: vscode.Uri;
+  exe: vscode.Uri;
+  cases: vscode.Uri;
+  results: vscode.Uri;
 }
 
 export interface LocalCaseResult {
@@ -82,7 +99,7 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
-function parseResults(raw: string): LocalCaseResult[] {
+export function parseResults(raw: string): LocalCaseResult[] {
   const out: LocalCaseResult[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -103,11 +120,15 @@ function parseResults(raw: string): LocalCaseResult[] {
   return out;
 }
 
-export async function runLocal(
+/**
+ * Genera `main.cpp`, los casos y compila si hace falta. Lo comparten el runner
+ * normal (optimizado) y la depuracion (-O0 -g3): mismo harness, distinto binario.
+ */
+export async function buildHarness(
   question: Question,
   solutionUri: vscode.Uri,
-  options: LocalRunOptions,
-): Promise<LocalRunOutcome> {
+  options: BuildOptions,
+): Promise<BuildArtifacts> {
   const solutionBytes = await vscode.workspace.fs.readFile(solutionUri);
   const solutionCode = Buffer.from(solutionBytes).toString('utf8');
 
@@ -122,20 +143,18 @@ export async function runLocal(
     .update(harness.casesJson)
     .update(harnessBytes)
     .update(options.flags.join(' '))
+    .update(options.exeName)
     .update(options.compiler)
     .digest('hex')
     .slice(0, 16);
 
   const buildDir = vscode.Uri.joinPath(options.cacheDir, hash);
-  const exeName = process.platform === 'win32' ? 'run.exe' : 'run';
-  const exeUri = vscode.Uri.joinPath(buildDir, exeName);
+  const exeUri = vscode.Uri.joinPath(buildDir, options.exeName);
   const mainUri = vscode.Uri.joinPath(buildDir, 'main.cpp');
   const casesUri = vscode.Uri.joinPath(buildDir, 'cases.json');
   const resultsUri = vscode.Uri.joinPath(buildDir, 'results.jsonl');
 
-  const cached = await exists(exeUri);
-
-  if (!cached) {
+  if (!(await exists(exeUri))) {
     await vscode.workspace.fs.createDirectory(buildDir);
     await vscode.workspace.fs.writeFile(mainUri, Buffer.from(harness.mainCpp, 'utf8'));
     await vscode.workspace.fs.writeFile(casesUri, Buffer.from(harness.casesJson, 'utf8'));
@@ -165,8 +184,25 @@ export async function runLocal(
     }
   }
 
+  return { harness, buildDir, exe: exeUri, cases: casesUri, results: resultsUri };
+}
+
+export async function runLocal(
+  question: Question,
+  solutionUri: vscode.Uri,
+  options: LocalRunOptions,
+): Promise<LocalRunOutcome> {
+  const artifacts = await buildHarness(question, solutionUri, {
+    compiler: options.compiler,
+    flags: options.flags,
+    harnessDir: options.harnessDir,
+    cacheDir: options.cacheDir,
+    exeName: process.platform === 'win32' ? 'run.exe' : 'run',
+  });
+  const { harness, buildDir, exe, cases, results } = artifacts;
+
   try {
-    await vscode.workspace.fs.delete(resultsUri, { useTrash: false });
+    await vscode.workspace.fs.delete(results, { useTrash: false });
   } catch {
     // no existia: es el caso normal
   }
@@ -181,13 +217,13 @@ export async function runLocal(
   env.PATH = compilerDir + path.delimiter + (env.PATH ?? '');
 
   const execution = await runProcess(
-    exeUri.fsPath,
-    [casesUri.fsPath, resultsUri.fsPath],
+    exe.fsPath,
+    [cases.fsPath, results.fsPath],
     { cwd: buildDir.fsPath, timeout: totalTimeout, env },
   );
 
-  const rawResults = (await exists(resultsUri))
-    ? Buffer.from(await vscode.workspace.fs.readFile(resultsUri)).toString('utf8')
+  const rawResults = (await exists(results))
+    ? Buffer.from(await vscode.workspace.fs.readFile(results)).toString('utf8')
     : '';
 
   return {

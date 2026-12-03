@@ -70,15 +70,15 @@ function captureHtml() {
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
-test('la barra tiene cuatro botones de accion', () => {
+test('la barra tiene cinco botones de accion', () => {
   const html = captureHtml();
   const actions = [...html.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(actions, ['open', 'local', 'run', 'submit']);
+  assert.deepEqual(actions, ['open', 'local', 'debug', 'run', 'submit']);
 });
 
 test('cada boton es un icono con etiqueta y tooltip', () => {
   const html = captureHtml();
-  for (const action of ['open', 'local', 'run', 'submit']) {
+  for (const action of ['open', 'local', 'debug', 'run', 'submit']) {
     const button = new RegExp(`<button class="icon" data-action="${action}"([^>]*)>`).exec(html);
     assert.ok(button, `falta el boton ${action}`);
     const attrs = button[1];
@@ -92,7 +92,7 @@ test('cada boton es un icono con etiqueta y tooltip', () => {
 test('los iconos son SVG en linea con el color del tema', () => {
   const html = captureHtml();
   const icons = [...html.matchAll(/<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/g)];
-  assert.equal(icons.length, 4);
+  assert.equal(icons.length, 5);
   assert.ok(html.includes('data-tip="Enviar: envía la solución'), 'tooltip de Enviar');
 });
 
@@ -104,6 +104,7 @@ test('las acciones siguen llegando a los comandos', async () => {
   const expected = {
     open: 'leetcode.openFile',
     local: 'leetcode.runLocal',
+    debug: 'leetcode.debugLocal',
     run: 'leetcode.runRemote',
     submit: 'leetcode.submit',
   };

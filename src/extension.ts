@@ -12,7 +12,7 @@ import {
 import { getDailyChallenge, getQuestion, getUserStatus, initGraphql, listProblems } from './api/graphql';
 import { runRemote, submitRemote } from './api/judge';
 import { initTagCatalog } from './api/tags';
-import type { FilterState } from './api/types';
+import type { FilterState, Question } from './api/types';
 import { JsonStore } from './cache/store';
 import { closeBrowser, findBrowser, launchLogin, openGoogleSignIn, waitForSession } from './auth/browser';
 import {
@@ -31,7 +31,15 @@ import {
 } from './problems/filters';
 import { ProblemProvider } from './problems/provider';
 import { LeetCodeTests } from './runner/controller';
+import {
+  listDebugCases,
+  prepareDebug,
+  readDebugResults,
+  type DebugCaseSelection,
+  type DebugSessionInfo,
+} from './runner/cpp/debug';
 import { buildDataInput } from './runner/cpp/harness';
+import { CompileError } from './runner/cpp/execute';
 import { executeLocal, resetCompilerCache } from './runner/local';
 import { showJudgeResult } from './webview/result';
 import { StatementPanel } from './webview/statement';
@@ -92,6 +100,9 @@ export function activate(context: vscode.ExtensionContext): void {
       openStatement(arg),
     ),
     vscode.commands.registerCommand('leetcode.runLocal', (arg?: unknown) => runLocalCommand(arg)),
+    vscode.commands.registerCommand('leetcode.debugLocal', (arg?: unknown) =>
+      debugLocalCommand(arg),
+    ),
     vscode.commands.registerCommand('leetcode.runRemote', (arg?: unknown) =>
       runRemoteCommand(arg),
     ),
@@ -854,6 +865,147 @@ async function runLocalCommand(arg?: unknown): Promise<void> {
   } catch (error) {
     report(error);
   }
+}
+
+interface DebugCaseItem extends vscode.QuickPickItem {
+  index?: number;
+  all?: boolean;
+}
+
+async function pickDebugCase(
+  question: Question,
+  ref: ProblemRef,
+): Promise<DebugCaseSelection | undefined> {
+  const cases = await listDebugCases(question, ref.solutionUri);
+  if (cases.count <= 1) {
+    return 0;
+  }
+
+  const items: DebugCaseItem[] = Array.from({ length: cases.count }, (_, index) => ({
+    label: `Ejemplo ${index + 1}`,
+    description: (cases.previews[index] ?? '').slice(0, 80),
+    index,
+  }));
+  items.push({
+    label: 'Todos los ejemplos',
+    description: 'Recorre todos los casos en la misma sesión',
+    all: true,
+  });
+
+  const picked = await vscode.window.showQuickPick(items, {
+    placeHolder: '¿Qué ejemplo quieres depurar?',
+    matchOnDescription: true,
+  });
+  if (!picked) {
+    return undefined;
+  }
+  return picked.all ? 'all' : picked.index ?? 0;
+}
+
+async function ensureCppTools(): Promise<boolean> {
+  if (vscode.extensions.getExtension('ms-vscode.cpptools')) {
+    return true;
+  }
+
+  const choice = await vscode.window.showWarningMessage(
+    'Para depurar C++ hace falta la extensión C/C++ de Microsoft.',
+    'Instalar',
+    'Ver en el Marketplace',
+  );
+  if (choice === 'Instalar') {
+    await vscode.commands.executeCommand(
+      'workbench.extensions.installExtension',
+      'ms-vscode.cpptools',
+    );
+    void vscode.window.showInformationMessage(
+      'Cuando termine la instalación, vuelve a lanzar "LeetCode: Depurar localmente".',
+    );
+  } else if (choice === 'Ver en el Marketplace') {
+    void vscode.env.openExternal(
+      vscode.Uri.parse('https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools'),
+    );
+  }
+  return false;
+}
+
+async function debugLocalCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
+  if (!ref) {
+    return;
+  }
+
+  try {
+    const question = await getQuestion(ref.slug);
+
+    if (!(await ensureCppTools())) {
+      return;
+    }
+
+    const selection = await pickDebugCase(question, ref);
+    if (selection === undefined) {
+      return;
+    }
+
+    const session = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Compilando para depurar...' },
+      () =>
+        prepareDebug(question, ref.solutionUri, selection, {
+          extensionUri: extensionContext.extensionUri,
+          storageUri: extensionContext.globalStorageUri,
+        }),
+    );
+
+    const folder = vscode.workspace.getWorkspaceFolder(ref.solutionUri);
+    const started = await vscode.debug.startDebugging(folder, session.config);
+    if (!started) {
+      void vscode.window.showErrorMessage(
+        'No se pudo iniciar el depurador. Comprueba que la extensión C/C++ está instalada y habilitada.',
+      );
+      return;
+    }
+
+    output.appendLine(`[debug] ${ref.slug}: ${session.config.name}`);
+    watchDebugSession(session);
+  } catch (error) {
+    if (error instanceof CompileError) {
+      output.clear();
+      output.appendLine(error.output);
+      output.show(true);
+      void vscode.window.showErrorMessage('La compilacion fallo. Revisa el panel "LeetCode".');
+      return;
+    }
+    report(error);
+  }
+}
+
+/**
+ * Al cerrar la sesion, el programa ya dejo su salida en results.jsonl.
+ * Volcarla ayuda cuando se depuran "Todos los ejemplos" de una tirada.
+ */
+function watchDebugSession(session: DebugSessionInfo): void {
+  const disposable = vscode.debug.onDidTerminateDebugSession(async (ended) => {
+    if (ended.type !== 'cppdbg' || ended.name !== session.name) {
+      return;
+    }
+    disposable.dispose();
+
+    const results = await readDebugResults(session.resultsPath);
+    if (results.length === 0) {
+      return;
+    }
+
+    output.appendLine('');
+    output.appendLine(`[debug] ${session.name}`);
+    for (const result of results) {
+      const label =
+        session.caseIndex === 'all'
+          ? `Ejemplo ${result.index + 1}`
+          : `Ejemplo ${session.caseIndex + 1}`;
+      output.appendLine(`${label}: ${result.error ? `excepción: ${result.error}` : result.actual}`);
+    }
+    output.show(true);
+  });
+  extensionContext.subscriptions.push(disposable);
 }
 
 async function runRemoteCommand(arg?: unknown): Promise<void> {

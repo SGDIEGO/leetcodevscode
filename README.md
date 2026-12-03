@@ -86,6 +86,7 @@ navegador.
 |---|---|
 | Abrir un problema | Icono de LeetCode en la barra lateral, o `Ctrl+Shift+P` → *LeetCode: Buscar problema* |
 | Probar local | `Ctrl+Shift+P` → *LeetCode: Probar localmente*, o el panel Testing |
+| Depurar local | Botón del bicho en el enunciado, o `Ctrl+Shift+P` → *LeetCode: Depurar localmente* |
 | Ejecutar en LeetCode | Botón ▶ en la barra del editor |
 | Enviar | Botón de nube en la barra del editor |
 
@@ -121,11 +122,34 @@ ver qué hace cada uno.
 |---|---|---|
 | Documento | Abrir archivo | Abre la solución de ese problema en el editor |
 | Terminal | Probar local | Compila con `g++` y ejecuta los ejemplos en tu equipo. No llama a LeetCode |
+| Bicho | Depurar local | Compila sin optimizar y abre el depurador en el ejemplo que elijas. Necesita `gdb` y la extensión C/C++ de Microsoft |
 | ▶ en círculo | Ejecutar en LeetCode | Corre contra el juez con los ejemplos. No cuenta como envío |
 | Avión de papel | Enviar | Envía la solución y devuelve el veredicto definitivo |
 
 Los comandos de la barra del editor también aceptan el archivo de solución (`solution.cpp`) y
 resuelven el problema por la ruta, por el editor activo o por el último problema abierto.
+
+### Depurar
+
+El bicho compila una variante sin optimizar (`-O0 -g3`) y abre el depurador de la extensión
+C/C++ de Microsoft sobre el ejemplo que elijas. Es un binario distinto del runner normal, así
+que la caché de *Probar local* no se toca.
+
+1. Pon un breakpoint en `solution.cpp` (en una línea con código).
+2. Pulsa el bicho del enunciado o `Ctrl+Shift+P` → *LeetCode: Depurar localmente*.
+3. Elige el ejemplo, o **Todos los ejemplos**. La sesión arranca sola.
+
+Necesita `gdb`. En MSYS2 (UCRT64):
+
+```powershell
+pacman -S mingw-w64-ucrt-x86_64-gdb
+```
+
+Si está en otra ruta, define `leetcode.cpp.debugger`. Si falta la extensión C/C++, VS Code
+ofrece instalarla la primera vez. Al cerrar la sesión, la salida de cada ejemplo aparece en el
+panel **LeetCode**.
+
+La depuración es siempre local: los breakpoints van sobre tus ejemplos, no sobre el juez remoto.
 
 ## Cómo funciona el runner local
 
@@ -152,6 +176,7 @@ que no es el primero, etc.) pueden dar falsos negativos. **Solo "Enviar" da el v
 - Los tests ocultos no se pueden ejecutar localmente: LeetCode no los expone.
 - Los problemas de diseño (`LRUCache` y similares) no tienen runner local todavía; sí se pueden
   enviar.
+- La depuración local necesita `gdb` y la extensión C/C++ de Microsoft.
 - Automatizar envíos va contra los términos de LeetCode. Úsalo con tu propia cuenta y sin
   automatizar envíos masivos.
 

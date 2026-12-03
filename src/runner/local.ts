@@ -15,7 +15,7 @@ function config() {
   };
 }
 
-async function compiler(): Promise<Toolchain> {
+export async function compilerToolchain(): Promise<Toolchain> {
   if (cachedCompiler) {
     return cachedCompiler;
   }
@@ -52,7 +52,7 @@ export async function executeLocal(
   context: vscode.ExtensionContext,
 ): Promise<LocalExecution> {
   const { flagsRaw, timeoutMs } = config();
-  const toolchain = await compiler();
+  const toolchain = await compilerToolchain();
 
   const outcome = await runLocal(question, solutionUri, {
     compiler: toolchain.compiler,
