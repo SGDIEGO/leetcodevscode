@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "diegodev",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -119,6 +119,21 @@
         "command": "leetcode.debugLocal",
         "title": "LeetCode: Depurar localmente",
         "icon": "$(debug-alt)"
+      },
+      {
+        "command": "leetcode.addTestCase",
+        "title": "LeetCode: Añadir caso de prueba",
+        "icon": "$(add)"
+      },
+      {
+        "command": "leetcode.editTestCases",
+        "title": "LeetCode: Editar casos de prueba",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "leetcode.removeTestCase",
+        "title": "LeetCode: Quitar caso de prueba",
+        "icon": "$(trash)"
       }
     ],
     "viewsContainers": {
@@ -175,14 +190,24 @@
           "group": "navigation@11"
         },
         {
-          "command": "leetcode.runRemote",
+          "command": "leetcode.addTestCase",
           "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
           "group": "navigation@12"
         },
         {
-          "command": "leetcode.submit",
+          "command": "leetcode.editTestCases",
           "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
           "group": "navigation@13"
+        },
+        {
+          "command": "leetcode.runRemote",
+          "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
+          "group": "navigation@14"
+        },
+        {
+          "command": "leetcode.submit",
+          "when": "resourceLangId == cpp && resourceFilename == solution.cpp",
+          "group": "navigation@15"
         }
       ]
     },
@@ -250,7 +275,7 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs && node scripts/test-harness.cjs && node scripts/test-debug.cjs",
+    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs && node scripts/test-tests-format.cjs && node scripts/test-harness.cjs && node scripts/test-local-custom.cjs && node scripts/test-debug.cjs",
     "check:api": "npx tsc && node scripts/check-api.mjs",
     "gen:tags": "npx tsc && node scripts/gen-tags.mjs",
     "package": "npx --yes @vscode/vsce package"

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { Question } from '../api/types';
 import { compareOutputs } from './compare';
 import { CompileError, runLocal } from './cpp/execute';
+import type { CaseKind } from './cpp/harness';
 import { INSTALL_HINT, resolveCompiler, type Toolchain } from './cpp/toolchain';
 
 let cachedCompiler: Toolchain | undefined;
@@ -34,6 +35,8 @@ export function resetCompilerCache(): void {
 
 export interface CaseOutcome {
   index: number;
+  label: string;
+  kind: CaseKind;
   passed: boolean;
   actual?: string;
   expected?: string;
@@ -74,10 +77,14 @@ export async function executeLocal(
   const cases: CaseOutcome[] = [];
   for (let i = 0; i < outcome.caseCount; i++) {
     const result = outcome.results.find((r) => r.index === i);
+    const label = outcome.labels[i] ?? `Caso ${i + 1}`;
+    const kind = outcome.caseKinds[i] ?? 'example';
 
     if (!result) {
       cases.push({
         index: i,
+        label,
+        kind,
         passed: false,
         expected: outcome.expectations[i],
         detail: outcome.timedOut
@@ -89,6 +96,8 @@ export async function executeLocal(
     if (result.error) {
       cases.push({
         index: i,
+        label,
+        kind,
         passed: false,
         expected: outcome.expectations[i],
         detail: `Excepcion: ${result.error}`,
@@ -97,9 +106,25 @@ export async function executeLocal(
     }
 
     const expected = outcome.expectations[i];
+    // Un test propio sin salida esperada sirve para explorar: se muestra el
+    // resultado obtenido y no se marca como fallo.
+    if (expected === undefined && kind === 'custom') {
+      cases.push({
+        index: i,
+        label,
+        kind,
+        passed: true,
+        actual: result.actual,
+        detail: `Obtenido: ${result.actual ?? ''}`,
+      });
+      continue;
+    }
+
     const comparison = compareOutputs(result.actual, expected);
     cases.push({
       index: i,
+      label,
+      kind,
       passed: comparison.passed,
       actual: result.actual,
       expected,

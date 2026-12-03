@@ -20,13 +20,14 @@ function badge(difficulty: string): string {
   return `<span class="badge ${cls}">${difficulty}</span>`;
 }
 
-type Action = 'open' | 'local' | 'debug' | 'run' | 'submit';
+type Action = 'open' | 'local' | 'debug' | 'addtest' | 'run' | 'submit';
 
 /** Iconos de linea (24x24) dibujados con el color del tema. */
 const ICONS: Record<Action, string> = {
   open: '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>',
   local: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
   debug: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
+  addtest: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
   run: '<circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/>',
   submit: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
 };
@@ -104,6 +105,7 @@ function render(question: Question): string {
       ${actionButton('open', 'Abrir archivo', 'Abrir archivo: abre la solución de este problema en el editor')}
       ${actionButton('local', 'Probar local', 'Probar local: compila con g++ y ejecuta los ejemplos en tu equipo, sin enviar nada')}
       ${actionButton('debug', 'Depurar local', 'Depurar: compila sin optimizar y abre el depurador en el ejemplo que elijas (solo local)')}
+      ${actionButton('addtest', 'Añadir caso de prueba', 'Añadir test: crea un caso propio para probar y depurar en local')}
       ${actionButton('run', 'Ejecutar en LeetCode', 'Ejecutar en LeetCode: corre los ejemplos contra el juez, no cuenta como envío')}
       ${actionButton('submit', 'Enviar', 'Enviar: envía la solución y obtiene el veredicto definitivo')}
     </div>
@@ -151,6 +153,9 @@ export class StatementPanel {
             break;
           case 'debug':
             void vscode.commands.executeCommand('leetcode.debugLocal', slug);
+            break;
+          case 'addtest':
+            void vscode.commands.executeCommand('leetcode.addTestCase', slug);
             break;
           case 'run':
             void vscode.commands.executeCommand('leetcode.runRemote', slug);

@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Question } from '../../api/types';
-import { generateHarness, type GeneratedHarness } from './harness';
+import { generateHarness, type CaseKind, type GeneratedHarness } from './harness';
+import { readCustomTests } from './tests';
 
 export interface LocalRunOptions {
   compiler: string;
@@ -39,6 +40,8 @@ export interface LocalCaseResult {
 export interface LocalRunOutcome {
   caseCount: number;
   expectations: (string | undefined)[];
+  caseKinds: CaseKind[];
+  labels: string[];
   results: LocalCaseResult[];
   timedOut: boolean;
   stderr: string;
@@ -132,7 +135,8 @@ export async function buildHarness(
   const solutionBytes = await vscode.workspace.fs.readFile(solutionUri);
   const solutionCode = Buffer.from(solutionBytes).toString('utf8');
 
-  const harness = generateHarness(question, solutionUri.fsPath, solutionCode);
+  const customCases = await readCustomTests(solutionUri);
+  const harness = generateHarness(question, solutionUri.fsPath, solutionCode, customCases);
   const harnessBytes = await vscode.workspace.fs.readFile(
     vscode.Uri.joinPath(options.harnessDir, 'lc_harness.hpp'),
   );
@@ -229,6 +233,8 @@ export async function runLocal(
   return {
     caseCount: harness.caseCount,
     expectations: harness.expectations,
+    caseKinds: harness.caseKinds,
+    labels: harness.labels,
     results: parseResults(rawResults),
     timedOut: execution.timedOut,
     stderr: execution.stderr,

@@ -38,8 +38,15 @@ import {
   type DebugCaseSelection,
   type DebugSessionInfo,
 } from './runner/cpp/debug';
-import { buildDataInput } from './runner/cpp/harness';
+import { buildDataInput, normalizeTypeName, parseMetaData } from './runner/cpp/harness';
 import { CompileError } from './runner/cpp/execute';
+import {
+  addCustomTest,
+  ensureCustomTestsFile,
+  readCustomTests,
+  removeCustomTest,
+} from './runner/cpp/tests';
+import { formatCustomCase, validateCustomCase, type CustomCase } from './runner/cpp/tests-format';
 import { executeLocal, resetCompilerCache } from './runner/local';
 import { showJudgeResult } from './webview/result';
 import { StatementPanel } from './webview/statement';
@@ -102,6 +109,15 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('leetcode.runLocal', (arg?: unknown) => runLocalCommand(arg)),
     vscode.commands.registerCommand('leetcode.debugLocal', (arg?: unknown) =>
       debugLocalCommand(arg),
+    ),
+    vscode.commands.registerCommand('leetcode.addTestCase', (arg?: unknown) =>
+      addTestCaseCommand(arg),
+    ),
+    vscode.commands.registerCommand('leetcode.editTestCases', (arg?: unknown) =>
+      editTestCasesCommand(arg),
+    ),
+    vscode.commands.registerCommand('leetcode.removeTestCase', (arg?: unknown) =>
+      removeTestCaseCommand(arg),
     ),
     vscode.commands.registerCommand('leetcode.runRemote', (arg?: unknown) =>
       runRemoteCommand(arg),
@@ -848,10 +864,20 @@ async function runLocalCommand(arg?: unknown): Promise<void> {
       return;
     }
 
+    const total = execution.cases.length;
     const passed = execution.cases.filter((item) => item.passed).length;
+    const unchecked = execution.cases.filter(
+      (item) => item.kind === 'custom' && item.expected === undefined,
+    ).length;
     output.clear();
     for (const item of execution.cases) {
-      output.appendLine(`Ejemplo ${item.index + 1}: ${item.passed ? 'OK' : 'FALLO'}`);
+      const status =
+        item.kind === 'custom' && item.expected === undefined
+          ? 'SIN EXPECTATIVA'
+          : item.passed
+            ? 'OK'
+            : 'FALLO';
+      output.appendLine(`${item.label}: ${status}`);
       if (item.detail) {
         output.appendLine(item.detail);
       }
@@ -860,7 +886,9 @@ async function runLocalCommand(arg?: unknown): Promise<void> {
     output.show(true);
 
     void vscode.window.showInformationMessage(
-      `Local: ${passed}/${execution.cases.length} ejemplos correctos (aprox.).`,
+      `Local: ${passed}/${total} casos correctos${
+        unchecked ? ` (${unchecked} sin salida esperada)` : ''
+      }.`,
     );
   } catch (error) {
     report(error);
@@ -882,13 +910,13 @@ async function pickDebugCase(
   }
 
   const items: DebugCaseItem[] = Array.from({ length: cases.count }, (_, index) => ({
-    label: `Ejemplo ${index + 1}`,
+    label: cases.labels[index] ?? `Caso ${index + 1}`,
     description: (cases.previews[index] ?? '').slice(0, 80),
     index,
   }));
   items.push({
-    label: 'Todos los ejemplos',
-    description: 'Recorre todos los casos en la misma sesión',
+    label: 'Todos los casos',
+    description: 'Recorre los ejemplos y tus tests en la misma sesión',
     all: true,
   });
 
@@ -997,15 +1025,248 @@ function watchDebugSession(session: DebugSessionInfo): void {
     output.appendLine('');
     output.appendLine(`[debug] ${session.name}`);
     for (const result of results) {
-      const label =
-        session.caseIndex === 'all'
-          ? `Ejemplo ${result.index + 1}`
-          : `Ejemplo ${session.caseIndex + 1}`;
+      const index = session.caseIndex === 'all' ? result.index : session.caseIndex;
+      const label = session.labels[index] ?? `Caso ${index + 1}`;
       output.appendLine(`${label}: ${result.error ? `excepción: ${result.error}` : result.actual}`);
     }
     output.show(true);
   });
   extensionContext.subscriptions.push(disposable);
+}
+
+function paramPlaceholder(type: string): string {
+  switch (normalizeTypeName(type)) {
+    case 'integer':
+    case 'long':
+      return '1';
+    case 'double':
+      return '1.5';
+    case 'boolean':
+      return 'true';
+    case 'string':
+      return 'abc';
+    case 'character':
+      return 'a';
+    case 'integer[]':
+      return '[1,2,3]';
+    case 'integer[][]':
+      return '[[1,2],[3,4]]';
+    case 'string[]':
+      return '["a","b"]';
+    case 'string[][]':
+      return '[["a"],["b"]]';
+    case 'character[]':
+      return '["a","b"]';
+    case 'character[][]':
+      return '[["a"],["b"]]';
+    case 'double[]':
+      return '[1.5,2.5]';
+    case 'double[][]':
+      return '[[1.5],[2.5]]';
+    case 'boolean[]':
+      return '[true,false]';
+    case 'ListNode':
+      return '[1,2,3]';
+    case 'ListNode[]':
+      return '[[1,2],[3,4]]';
+    case 'TreeNode':
+      return '[1,null,2,3]';
+    case 'TreeNode[]':
+      return '[[1,null,2],[3,4]]';
+    default:
+      return 'valor JSON';
+  }
+}
+
+function isTextType(type: string): boolean {
+  const normalized = normalizeTypeName(type);
+  return normalized === 'string' || normalized === 'character';
+}
+
+/**
+ * Los parametros de texto se aceptan con o sin comillas: escribir `()` debe
+ * guardarse como la cadena `()`, no fallar como JSON.
+ */
+function parseParamValue(raw: string, type: string): unknown {
+  const text = raw.trim();
+  if (!text) {
+    throw new Error('Escribe un valor.');
+  }
+
+  if (isTextType(type)) {
+    if (text.startsWith('"') && text.endsWith('"')) {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed === 'string') {
+          return parsed;
+        }
+      } catch {
+        // se usa el texto tal cual
+      }
+    }
+    return text;
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`No es JSON valido para ${type}. Ejemplo: ${paramPlaceholder(type)}`);
+  }
+}
+
+function parseExpectedValue(raw: string, returnType: string): unknown {
+  const text = raw.trim();
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (isTextType(returnType)) {
+      return text;
+    }
+    throw new Error(`La salida esperada debe ser JSON. Ejemplo: ${paramPlaceholder(returnType)}`);
+  }
+}
+
+async function addTestCaseCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
+  if (!ref) {
+    return;
+  }
+
+  try {
+    const question = await getQuestion(ref.slug);
+    const meta = parseMetaData(question);
+    if (meta.classname) {
+      void vscode.window.showInformationMessage(
+        'Los problemas de diseno aun no tienen runner local; usa "Ejecutar en LeetCode".',
+      );
+      return;
+    }
+    if (!meta.name || !Array.isArray(meta.params)) {
+      void vscode.window.showErrorMessage(
+        'Este problema no expone la firma de la funcion; no puedo validar tests propios.',
+      );
+      return;
+    }
+
+    const input: unknown[] = [];
+    for (let i = 0; i < meta.params.length; i++) {
+      const param = meta.params[i];
+      const raw = await vscode.window.showInputBox({
+        title: `Nuevo test · ${param.name} (${param.type})`,
+        prompt: `Valor ${i + 1} de ${meta.params.length} para ${meta.name}()`,
+        placeHolder: paramPlaceholder(param.type),
+        ignoreFocusOut: true,
+        validateInput: (value) => {
+          try {
+            parseParamValue(value, param.type);
+            return undefined;
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        },
+      });
+      if (raw === undefined) {
+        return;
+      }
+      input.push(parseParamValue(raw, param.type));
+    }
+
+    const returnType = meta.return?.type ?? 'void';
+    const expectedRaw = await vscode.window.showInputBox({
+      title: 'Salida esperada (opcional)',
+      prompt: `JSON para el retorno ${returnType}: true, 42, [0,1], "abc". Vacio = solo mostrar el resultado.`,
+      placeHolder: 'vacio = sin comprobar',
+      ignoreFocusOut: true,
+      validateInput: (value) => {
+        if (!value.trim()) {
+          return undefined;
+        }
+        try {
+          parseExpectedValue(value, returnType);
+          return undefined;
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      },
+    });
+    if (expectedRaw === undefined) {
+      return;
+    }
+
+    const testCase: CustomCase = { input };
+    if (expectedRaw.trim()) {
+      testCase.expected = parseExpectedValue(expectedRaw, returnType);
+    }
+    validateCustomCase(meta, testCase);
+
+    const cases = await addCustomTest(ref.solutionUri, testCase);
+    const choice = await vscode.window.showInformationMessage(
+      `Test ${cases.length} añadido a tests.json.`,
+      'Probar local',
+      'Editar tests.json',
+    );
+    if (choice === 'Probar local') {
+      void vscode.commands.executeCommand('leetcode.runLocal', ref.slug);
+    } else if (choice === 'Editar tests.json') {
+      void vscode.commands.executeCommand('leetcode.editTestCases', ref.slug);
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+async function editTestCasesCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
+  if (!ref) {
+    return;
+  }
+
+  try {
+    const uri = await ensureCustomTestsFile(ref.solutionUri);
+    await vscode.window.showTextDocument(uri, {
+      preview: false,
+      viewColumn: solutionColumn(),
+    });
+  } catch (error) {
+    report(error);
+  }
+}
+
+interface TestCaseQuickItem extends vscode.QuickPickItem {
+  index: number;
+}
+
+async function removeTestCaseCommand(arg?: unknown): Promise<void> {
+  const ref = await requireProblem(arg);
+  if (!ref) {
+    return;
+  }
+
+  try {
+    const cases = await readCustomTests(ref.solutionUri);
+    if (cases.length === 0) {
+      void vscode.window.showInformationMessage('Este problema no tiene tests propios.');
+      return;
+    }
+
+    const items: TestCaseQuickItem[] = cases.map((testCase, index) => ({
+      label: `Test ${index + 1}`,
+      description: formatCustomCase(testCase).slice(0, 100),
+      index,
+    }));
+    const picked = await vscode.window.showQuickPick(items, {
+      title: 'Quitar caso de prueba',
+      placeHolder: 'Elige el test que quieres borrar',
+    });
+    if (!picked) {
+      return;
+    }
+
+    await removeCustomTest(ref.solutionUri, picked.index);
+    void vscode.window.showInformationMessage(`Test ${picked.index + 1} eliminado.`);
+  } catch (error) {
+    report(error);
+  }
 }
 
 async function runRemoteCommand(arg?: unknown): Promise<void> {

@@ -3,7 +3,8 @@ import * as vscode from 'vscode';
 import type { Question } from '../../api/types';
 import { compilerToolchain } from '../local';
 import { buildHarness, parseResults, type LocalCaseResult } from './execute';
-import { generateHarness } from './harness';
+import { generateHarness, type CaseKind } from './harness';
+import { readCustomTests } from './tests';
 import { DEBUGGER_HINT, resolveDebugger } from './toolchain';
 
 /**
@@ -18,6 +19,9 @@ export interface DebugCaseList {
   count: number;
   /** Argumentos de cada ejemplo, ya formateados para el quick pick. */
   previews: string[];
+  /** "Ejemplo 1" o "Test 1". */
+  labels: string[];
+  kinds: CaseKind[];
 }
 
 export interface DebugSessionInfo {
@@ -25,6 +29,8 @@ export interface DebugSessionInfo {
   config: vscode.DebugConfiguration;
   resultsPath: string;
   caseIndex: DebugCaseSelection;
+  /** Etiquetas combinadas de ejemplos y tests propios. */
+  labels: string[];
 }
 
 export interface DebugOptions {
@@ -38,7 +44,8 @@ export async function listDebugCases(
 ): Promise<DebugCaseList> {
   const bytes = await vscode.workspace.fs.readFile(solutionUri);
   const code = Buffer.from(bytes).toString('utf8');
-  const harness = generateHarness(question, solutionUri.fsPath, code);
+  const customCases = await readCustomTests(solutionUri);
+  const harness = generateHarness(question, solutionUri.fsPath, code, customCases);
 
   let previews: string[] = [];
   try {
@@ -48,7 +55,12 @@ export async function listDebugCases(
     // Si el JSON no se puede leer, el quick pick solo mostrara "Ejemplo N".
   }
 
-  return { count: harness.caseCount, previews };
+  return {
+    count: harness.caseCount,
+    previews,
+    labels: harness.labels,
+    kinds: harness.caseKinds,
+  };
 }
 
 function describeArg(value: unknown): string {
@@ -118,7 +130,13 @@ export async function prepareDebug(
     config.miDebuggerPath = debuggerTool.path;
   }
 
-  return { name: config.name, config, resultsPath: artifacts.results.fsPath, caseIndex };
+  return {
+    name: config.name,
+    config,
+    resultsPath: artifacts.results.fsPath,
+    caseIndex,
+    labels: artifacts.harness.labels,
+  };
 }
 
 async function writeCases(

@@ -1,4 +1,5 @@
 import type { MetaData, Question } from '../../api/types';
+import { validateCustomCase, type CustomCase } from './tests-format';
 
 const LIST_NODE_DEF = `struct ListNode {
     int val;
@@ -80,12 +81,26 @@ function resolveType(type: string, kind: 'parametro' | 'retorno' = 'parametro'):
   return info;
 }
 
+export type CaseKind = 'example' | 'custom';
+
 export interface GeneratedHarness {
   mainCpp: string;
   casesJson: string;
   caseCount: number;
   /** Salida esperada por caso, cuando LeetCode la expone. */
   expectations: (string | undefined)[];
+  /** Distingue ejemplos oficiales de casos propios de `tests.json`. */
+  caseKinds: CaseKind[];
+  /** Etiquetas listas para la UI: "Ejemplo 1", "Test 1"... */
+  labels: string[];
+}
+
+function buildLabels(kinds: CaseKind[]): string[] {
+  let examples = 0;
+  let custom = 0;
+  return kinds.map((kind) =>
+    kind === 'example' ? `Ejemplo ${++examples}` : `Test ${++custom}`,
+  );
 }
 
 export function parseMetaData(question: Question): MetaData {
@@ -214,6 +229,7 @@ export function generateHarness(
   question: Question,
   solutionPath: string,
   solutionCode = '',
+  customCases: CustomCase[] = [],
 ): GeneratedHarness {
   const meta = parseMetaData(question);
 
@@ -230,11 +246,42 @@ export function generateHarness(
   for (const param of params) {
     resolveType(param.type);
   }
+  customCases.forEach((testCase, index) => validateCustomCase(meta, testCase, index));
 
   const returnType = meta.return?.type ?? 'void';
   const returnInfo = returnType === 'void' ? undefined : resolveType(returnType, 'retorno');
 
   const { inputs, expectations } = splitExamples(question, params.length);
+  const allInputs: string[][] = inputs.map((args) => [...args]);
+  const allExpectations: (string | undefined)[] = [...expectations];
+  const caseKinds: CaseKind[] = inputs.map(() => 'example');
+
+  for (const testCase of customCases) {
+    const args = testCase.input.map((value) => {
+      const text = JSON.stringify(value);
+      if (text === undefined) {
+        throw new UnsupportedProblemError(
+          'Un caso propio contiene un valor que no se puede serializar a JSON.',
+        );
+      }
+      return text;
+    });
+
+    let expectedText: string | undefined;
+    if (testCase.expected !== undefined) {
+      expectedText = JSON.stringify(testCase.expected);
+      if (expectedText === undefined) {
+        throw new UnsupportedProblemError(
+          'La salida esperada de un caso propio no se puede serializar a JSON.',
+        );
+      }
+    }
+
+    allInputs.push(args);
+    allExpectations.push(expectedText);
+    caseKinds.push('custom');
+  }
+
   const source = solutionCode || question.codeSnippets.find((s) => s.langSlug === 'cpp')?.code || '';
 
   const defs: string[] = [];
@@ -304,7 +351,14 @@ export function generateHarness(
     '',
   ].join('\n');
 
-  const casesJson = `[${inputs.map((args) => `[${args.join(',')}]`).join(',')}]`;
+  const casesJson = `[${allInputs.map((args) => `[${args.join(',')}]`).join(',')}]`;
 
-  return { mainCpp, casesJson, caseCount: inputs.length, expectations };
+  return {
+    mainCpp,
+    casesJson,
+    caseCount: allInputs.length,
+    expectations: allExpectations,
+    caseKinds,
+    labels: buildLabels(caseKinds),
+  };
 }

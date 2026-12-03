@@ -96,6 +96,41 @@ test('normaliza los tipos con genericos (list<...>)', () => {
   assert.equal(normalizeTypeName('integer[][]'), 'integer[][]');
 });
 
+test('anade los casos propios despues de los ejemplos', () => {
+  const harness = generateHarness(question(), path.join('C:', 'tmp', 'solution.cpp'), SOLUTION, [
+    { input: ['(('], expected: false },
+    { input: ['{}'] },
+  ]);
+
+  assert.equal(harness.caseCount, 5);
+  assert.deepEqual(harness.labels, ['Ejemplo 1', 'Ejemplo 2', 'Ejemplo 3', 'Test 1', 'Test 2']);
+  assert.deepEqual(harness.caseKinds, [
+    'example',
+    'example',
+    'example',
+    'custom',
+    'custom',
+  ]);
+  assert.deepEqual(JSON.parse(harness.casesJson), [
+    ['()'],
+    ['()[]{}'],
+    ['(]'],
+    ['(('],
+    ['{}'],
+  ]);
+  assert.deepEqual(harness.expectations, [undefined, undefined, undefined, 'false', undefined]);
+});
+
+test('rechaza casos propios con un numero de argumentos distinto a la firma', () => {
+  assert.throws(
+    () =>
+      generateHarness(question(), path.join('C:', 'tmp', 'solution.cpp'), SOLUTION, [
+        { input: ['()', 'extra'] },
+      ]),
+    /espera 1/,
+  );
+});
+
 function swapsQuestion() {
   return {
     questionId: '1308',
@@ -193,6 +228,60 @@ test('soporta list<list<integer>> (Smallest String With Swaps)', () => {
       ['"abcd"', ''],
     ],
   );
+});
+
+test('compila y ejecuta casos propios con g++', () => {
+  const gpp = compiler();
+  if (!gpp) {
+    console.log('      (omitido: no hay g++ en PATH ni en C:/msys64/ucrt64/bin)');
+    return;
+  }
+
+  const dir = path.join(process.env.TEMP || '.', 'lc-harness-test-custom');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+
+  const solutionPath = path.join(dir, 'solution.cpp').replaceAll('\\', '/');
+  fs.writeFileSync(solutionPath, SOLUTION, 'utf8');
+
+  const harness = generateHarness(question(), solutionPath, SOLUTION, [
+    { input: ['(('], expected: false },
+    { input: ['{}'], expected: true },
+  ]);
+  fs.writeFileSync(path.join(dir, 'main.cpp'), harness.mainCpp, 'utf8');
+  fs.writeFileSync(path.join(dir, 'cases.json'), harness.casesJson, 'utf8');
+  fs.copyFileSync(
+    path.join(__dirname, '..', 'lc_harness', 'lc_harness.hpp'),
+    path.join(dir, 'lc_harness.hpp'),
+  );
+
+  const exe = path.join(dir, 'run.exe');
+  let compile;
+  try {
+    compile = { ok: true, output: execFileSync(gpp, ['main.cpp', '-o', exe, '-O2'], { cwd: dir, encoding: 'utf8' }) };
+  } catch (error) {
+    compile = { ok: false, output: [error.stdout, error.stderr].filter(Boolean).join('\n') };
+  }
+  assert.ok(compile.ok, `no compila:\n${compile.output}`);
+
+  execFileSync(exe, [path.join(dir, 'cases.json'), path.join(dir, 'results.jsonl')], { cwd: dir });
+  const results = fs
+    .readFileSync(path.join(dir, 'results.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+
+  assert.deepEqual(
+    results.map((line) => [line.actual, line.error]),
+    [
+      ['true', ''],
+      ['true', ''],
+      ['false', ''],
+      ['false', ''],
+      ['true', ''],
+    ],
+  );
+  assert.deepEqual(harness.labels.slice(-2), ['Test 1', 'Test 2']);
 });
 
 test('compila y ejecuta los ejemplos con g++', () => {

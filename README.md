@@ -23,7 +23,9 @@ MVP funcional. Lo que ya funciona:
 - Enunciado en un panel con pistas y etiquetas.
 - Generación del archivo `solution.cpp` a partir de la plantilla oficial.
 - **Runner local** en C++: compila, ejecuta los ejemplos y compara resultados.
-- Integración con el panel **Testing** de VS Code (un test por ejemplo).
+- **Casos de prueba propios** en `tests.json`, con salida esperada opcional.
+- Integración con el panel **Testing** de VS Code (un test por ejemplo y por caso propio).
+- **Depuración local** con gdb sobre el ejemplo o test que elijas.
 - **Ejecutar** y **Enviar** contra el juez de LeetCode.
 - Caché en disco de los enunciados ya visitados.
 
@@ -121,8 +123,9 @@ ver qué hace cada uno.
 | Icono | Acción | Qué hace |
 |---|---|---|
 | Documento | Abrir archivo | Abre la solución de ese problema en el editor |
-| Terminal | Probar local | Compila con `g++` y ejecuta los ejemplos en tu equipo. No llama a LeetCode |
-| Bicho | Depurar local | Compila sin optimizar y abre el depurador en el ejemplo que elijas. Necesita `gdb` y la extensión C/C++ de Microsoft |
+| Terminal | Probar local | Compila con `g++` y ejecuta los ejemplos y tus tests. No llama a LeetCode |
+| Bicho | Depurar local | Compila sin optimizar y abre el depurador en el caso que elijas. Necesita `gdb` y la extensión C/C++ de Microsoft |
+| Más (`+`) | Añadir caso de prueba | Crea un test propio en `tests.json` con un asistente |
 | ▶ en círculo | Ejecutar en LeetCode | Corre contra el juez con los ejemplos. No cuenta como envío |
 | Avión de papel | Enviar | Envía la solución y devuelve el veredicto definitivo |
 
@@ -132,12 +135,12 @@ resuelven el problema por la ruta, por el editor activo o por el último problem
 ### Depurar
 
 El bicho compila una variante sin optimizar (`-O0 -g3`) y abre el depurador de la extensión
-C/C++ de Microsoft sobre el ejemplo que elijas. Es un binario distinto del runner normal, así
+C/C++ de Microsoft sobre el caso que elijas. Es un binario distinto del runner normal, así
 que la caché de *Probar local* no se toca.
 
 1. Pon un breakpoint en `solution.cpp` (en una línea con código).
 2. Pulsa el bicho del enunciado o `Ctrl+Shift+P` → *LeetCode: Depurar localmente*.
-3. Elige el ejemplo, o **Todos los ejemplos**. La sesión arranca sola.
+3. Elige el ejemplo, uno de tus tests, o **Todos los casos**. La sesión arranca sola.
 
 Necesita `gdb`. En MSYS2 (UCRT64):
 
@@ -146,10 +149,41 @@ pacman -S mingw-w64-ucrt-x86_64-gdb
 ```
 
 Si está en otra ruta, define `leetcode.cpp.debugger`. Si falta la extensión C/C++, VS Code
-ofrece instalarla la primera vez. Al cerrar la sesión, la salida de cada ejemplo aparece en el
+ofrece instalarla la primera vez. Al cerrar la sesión, la salida de cada caso aparece en el
 panel **LeetCode**.
 
-La depuración es siempre local: los breakpoints van sobre tus ejemplos, no sobre el juez remoto.
+La depuración es siempre local: los breakpoints van sobre tus casos, no sobre el juez remoto.
+
+### Casos de prueba propios
+
+Además de los ejemplos oficiales puedes añadir tus propios casos, sin límite y sin enviarlos al
+juez. Se guardan en un `tests.json` junto a `solution.cpp`, dentro de la carpeta del problema:
+
+```json
+[
+  { "input": ["()"], "expected": true },
+  { "input": ["([)]"], "expected": false },
+  { "input": ["(((("] }
+]
+```
+
+- `input` son los argumentos en el mismo orden que la firma, escritos como en LeetCode
+  (`"()"`, `[1,2,3]`, `null`…).
+- `expected` es opcional. Si lo omites, el caso se ejecuta y se muestra el resultado obtenido,
+  pero no se marca como fallo.
+- También vale la forma corta (`["()"]`) si no quieres comprobar la salida.
+
+Para crearlos:
+
+- Botón **+** del enunciado, o `Ctrl+Shift+P` → *LeetCode: Añadir caso de prueba*. El asistente
+  pide un valor por parámetro con el nombre y tipo reales, valida el JSON y luego la salida
+  esperada.
+- *LeetCode: Editar casos de prueba* abre `tests.json` para pegar varios de golpe.
+- *LeetCode: Quitar caso de prueba* muestra una lista con vista previa.
+
+Los tests propios aparecen como `Test 1`, `Test 2`… en **Probar local**, en el panel **Testing**
+y en el selector de *Depurar*. No se envían a LeetCode: *Ejecutar en LeetCode* y *Enviar* siguen
+usando solo los ejemplos oficiales.
 
 ### IntelliSense: clangd y cpptools
 

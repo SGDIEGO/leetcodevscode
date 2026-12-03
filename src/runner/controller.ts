@@ -1,6 +1,8 @@
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { getQuestion } from '../api/graphql';
 import { slugFromPath, workspaceRoot } from '../editor/workspace';
+import { readCustomTests } from './cpp/tests';
 import { executeLocal } from '../runner/local';
 
 /**
@@ -34,6 +36,7 @@ export class LeetCodeTests implements vscode.Disposable {
     this.disposables.push(profile, this.controller);
 
     const watcher = vscode.workspace.createFileSystemWatcher('**/solution.cpp');
+    const testsWatcher = vscode.workspace.createFileSystemWatcher('**/tests.json');
     this.disposables.push(
       watcher,
       watcher.onDidCreate((uri) => this.ensureItem(uri)),
@@ -46,9 +49,25 @@ export class LeetCodeTests implements vscode.Disposable {
       watcher.onDidDelete((uri) => {
         this.controller.items.delete(uri.toString());
       }),
+      testsWatcher,
+      testsWatcher.onDidCreate((uri) => this.refreshForTests(uri)),
+      testsWatcher.onDidChange((uri) => this.refreshForTests(uri)),
+      testsWatcher.onDidDelete((uri) => this.refreshForTests(uri)),
     );
 
     void this.discover();
+  }
+
+  /** Al cambiar tests.json se recarga el problema al que pertenece. */
+  private refreshForTests(testsUri: vscode.Uri): void {
+    const solutionUri = vscode.Uri.joinPath(
+      vscode.Uri.file(path.dirname(testsUri.fsPath)),
+      'solution.cpp',
+    );
+    const item = this.controller.items.get(solutionUri.toString());
+    if (item) {
+      item.children.replace([]);
+    }
   }
 
   dispose(): void {
@@ -108,9 +127,15 @@ export class LeetCodeTests implements vscode.Disposable {
       item.description = question.difficulty;
       item.error = undefined;
 
-      const children = question.exampleTestcaseList.map((_, index) =>
-        this.controller.createTestItem(`${item.id}#${index}`, `Ejemplo ${index + 1}`, item.uri),
-      );
+      const customCases = await readCustomTests(item.uri);
+      const children = [
+        ...question.exampleTestcaseList.map((_, index) =>
+          this.controller.createTestItem(`${item.id}#${index}`, `Ejemplo ${index + 1}`, item.uri),
+        ),
+        ...customCases.map((_, index) =>
+          this.controller.createTestItem(`${item.id}#test${index}`, `Test ${index + 1}`, item.uri),
+        ),
+      ];
       item.children.replace(children);
     } catch (error) {
       item.error = error instanceof Error ? error.message : String(error);
@@ -169,6 +194,13 @@ export class LeetCodeTests implements vscode.Disposable {
             const child = children[index];
             if (!child) {
               return;
+            }
+            if (outcome.kind === 'custom' && outcome.expected === undefined) {
+              run.appendOutput(
+                `SIN EXPECTATIVA — obtenido: ${outcome.actual ?? ''}\r\n`,
+                undefined,
+                child,
+              );
             }
             if (outcome.passed) {
               run.passed(child);
