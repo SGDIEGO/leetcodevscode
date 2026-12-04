@@ -2,7 +2,7 @@
   "name": "leetcode-workbench",
   "displayName": "LeetCode Workbench",
   "description": "Resuelve, prueba y envia problemas de LeetCode desde VS Code, con runner local para C++.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "diegodev",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -275,7 +275,7 @@
     "build": "node esbuild.js",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs && node scripts/test-tests-format.cjs && node scripts/test-harness.cjs && node scripts/test-local-custom.cjs && node scripts/test-debug.cjs",
+    "test": "npx tsc && node scripts/test-provider.cjs && node scripts/test-workspace.cjs && node scripts/test-filters.cjs && node scripts/test-webview.cjs && node scripts/test-tests-format.cjs && node scripts/test-harness.cjs && node scripts/test-local-custom.cjs && node scripts/test-diagram.cjs && node scripts/test-debug.cjs",
     "check:api": "npx tsc && node scripts/check-api.mjs",
     "gen:tags": "npx tsc && node scripts/gen-tags.mjs",
     "package": "npx --yes @vscode/vsce package"

@@ -1,5 +1,13 @@
 import * as vscode from 'vscode';
 import type { Question } from '../api/types';
+import {
+  blankDiagram,
+  diagramUri,
+  DiagramFileError,
+  readDiagram,
+  writeDiagram,
+  writeDiagramExport,
+} from '../editor/diagram';
 
 function nonce(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -13,6 +21,14 @@ function sanitize(html: string): string {
     .replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
     .replace(/\son\w+\s*=\s*'[^']*'/gi, '')
     .replace(/javascript:/gi, '');
+}
+
+/** JSON seguro dentro de un <script>: evita que un "</script>" cierre la etiqueta. */
+function safeJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 function badge(difficulty: string): string {
@@ -37,7 +53,13 @@ function actionButton(action: Action, label: string, tip: string): string {
   return `<button class="icon" data-action="${action}" aria-label="${label}" data-tip="${tip}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[action]}</svg></button>`;
 }
 
-function render(question: Question): string {
+interface StatementDiagram {
+  xml: string;
+  canSave: boolean;
+  error?: string;
+}
+
+function render(question: Question, diagram: StatementDiagram): string {
   const n = nonce();
   const hints = question.hints.length
     ? `<section class="hints"><h3>Pistas</h3>${question.hints
@@ -57,10 +79,12 @@ function render(question: Question): string {
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'nonce-${n}' 'unsafe-inline'; script-src 'nonce-${n}'; font-src https: data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'nonce-${n}' 'unsafe-inline'; script-src 'nonce-${n}'; font-src https: data:; frame-src https://embed.diagrams.net;">
 <style nonce="${n}">
-  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); line-height: 1.6; padding: 0 0 4rem; }
-  .toolbar { position: sticky; top: 0; display: flex; gap: 10px; align-items: center; padding: 10px 20px;
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; font-family: var(--vscode-font-family);
+         color: var(--vscode-foreground); line-height: 1.6; }
+  .toolbar { flex: none; display: flex; gap: 10px; align-items: center; padding: 10px 20px;
              background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border); z-index: 2; }
   .toolbar h1 { font-size: 1.05rem; margin: 0 auto 0 0; font-weight: 600; min-width: 0;
                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -78,6 +102,27 @@ function render(question: Question): string {
                        border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border));
                        opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .08s ease; }
   button.icon:hover::after, button.icon:focus-visible::after { opacity: 1; visibility: visible; }
+  .tabs { flex: none; display: flex; gap: 2px; padding: 0 16px; background: var(--vscode-editor-background);
+          border-bottom: 1px solid var(--vscode-panel-border); }
+  .tab { border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--vscode-foreground);
+         font: inherit; font-size: 0.85rem; padding: 8px 12px; cursor: pointer; opacity: .75; }
+  .tab:hover { opacity: 1; }
+  .tab.active { opacity: 1; border-bottom-color: var(--vscode-focusBorder); font-weight: 600; }
+  .tab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  #statement-view { flex: 1; overflow: auto; padding-bottom: 4rem; }
+  #diagram-view { flex: 1; position: relative; min-height: 0; }
+  #diagram-host { position: absolute; inset: 0; }
+  #diagram-host iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--vscode-editor-background); }
+  .diagram-status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+                    justify-content: center; gap: 12px; padding: 24px; text-align: center;
+                    background: var(--vscode-editor-background); }
+  .diagram-status[hidden] { display: none; }
+  .diagram-status p { margin: 0; max-width: 460px; }
+  .diagram-status button { border: 1px solid var(--vscode-button-border, transparent);
+                           background: var(--vscode-button-background); color: var(--vscode-button-foreground);
+                           padding: 5px 12px; border-radius: 3px; cursor: pointer; font: inherit; }
+  .diagram-status button:hover { background: var(--vscode-button-hoverBackground); }
+  .diagram-status button[hidden] { display: none; }
   .badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: .04em; }
   .badge.easy { background: rgba(46,160,67,.18); color: #3fb950; }
   .badge.medium { background: rgba(210,153,34,.18); color: #d29922; }
@@ -90,7 +135,7 @@ function render(question: Question): string {
   .content td, .content th { border: 1px solid var(--vscode-panel-border); padding: 4px 10px; }
   .tag { display: inline-block; font-size: 0.75rem; padding: 2px 8px; margin: 0 6px 6px 0; border-radius: 10px;
          background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-  .meta { padding: 0 24px 8px; }
+  .meta { padding: 8px 24px 0; }
   .hints { padding: 0 24px; max-width: 900px; }
   details { margin-bottom: 8px; }
   summary { cursor: pointer; color: var(--vscode-textLink-foreground); }
@@ -110,29 +155,258 @@ function render(question: Question): string {
       ${actionButton('submit', 'Enviar', 'Enviar: envía la solución y obtiene el veredicto definitivo')}
     </div>
   </div>
-  <div class="meta">${tags}</div>
-  ${paid}
-  <div class="content">${sanitize(question.content)}</div>
-  ${hints}
+  <div class="tabs" role="tablist" aria-label="Vistas del problema">
+    <button class="tab active" type="button" role="tab" aria-selected="true" aria-controls="statement-view" data-tab="statement">Enunciado</button>
+    <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="diagram-view" data-tab="diagram">Diagrama</button>
+  </div>
+  <div id="statement-view" role="tabpanel" aria-label="Enunciado">
+    <div class="meta">${tags}</div>
+    ${paid}
+    <div class="content">${sanitize(question.content)}</div>
+    ${hints}
+  </div>
+  <div id="diagram-view" role="tabpanel" aria-label="Diagrama" hidden>
+    <div id="diagram-host"></div>
+    <div class="diagram-status" id="diagram-status" hidden>
+      <p id="diagram-status-text"></p>
+      <button type="button" id="diagram-retry" hidden>Reintentar</button>
+    </div>
+  </div>
 <script nonce="${n}">
   const api = acquireVsCodeApi();
-  const slug = ${JSON.stringify(question.titleSlug)};
+  const slug = ${safeJson(question.titleSlug)};
+  const diagramXml = ${safeJson(diagram.xml)};
+  const diagramCanSave = ${diagram.canSave ? 'true' : 'false'};
+  const diagramError = ${safeJson(diagram.error ?? '')};
+  const problemTitle = ${safeJson(`${question.questionFrontendId}. ${question.title}`)};
+
+  const tabs = Array.from(document.querySelectorAll('[data-tab]'));
+  const views = {
+    statement: document.getElementById('statement-view'),
+    diagram: document.getElementById('diagram-view'),
+  };
+  const host = document.getElementById('diagram-host');
+  const status = document.getElementById('diagram-status');
+  const statusText = document.getElementById('diagram-status-text');
+  const retry = document.getElementById('diagram-retry');
+
+  let frame;
+  let ready = false;
+  let dirty = false;
+  let lastXml = diagramXml;
+  let saveTimer;
+  let loadTimer;
+
+  function flushSave() {
+    if (!diagramCanSave || !dirty || !lastXml) return;
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    dirty = false;
+    api.postMessage({ type: 'saveDiagram', slug, xml: lastXml });
+  }
+
+  function queueSave(xml) {
+    lastXml = xml;
+    dirty = true;
+    if (!diagramCanSave) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 400);
+  }
+
+  function showStatus(text, withRetry) {
+    statusText.textContent = text;
+    status.hidden = false;
+    retry.hidden = !withRetry;
+  }
+
+  function hideStatus() {
+    status.hidden = true;
+  }
+
+  function send(message) {
+    if (!frame || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(JSON.stringify(message), 'https://embed.diagrams.net');
+  }
+
+  function ensureDiagram() {
+    if (frame || !diagramCanSave) return;
+    if (diagramError) {
+      showStatus(diagramError, false);
+      return;
+    }
+
+    showStatus('Cargando draw.io…', false);
+    frame = document.createElement('iframe');
+    frame.title = 'draw.io: ' + problemTitle;
+    frame.setAttribute('allow', 'clipboard-read; clipboard-write');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.src = 'https://embed.diagrams.net/?embed=1&proto=json&spin=1&libraries=1&noSaveBtn=1&noExitBtn=1&saveAndExit=0&configure=1';
+    host.appendChild(frame);
+
+    loadTimer = setTimeout(() => {
+      if (!ready) {
+        showStatus('No se pudo cargar draw.io. Comprueba tu conexión.', true);
+      }
+    }, 5000);
+  }
+
+  function activate(name) {
+    tabs.forEach((tab) => {
+      const active = tab.dataset.tab === name;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    Object.keys(views).forEach((key) => {
+      const view = views[key];
+      if (view) view.hidden = key !== name;
+    });
+    if (name === 'diagram') ensureDiagram();
+    else flushSave();
+  }
+
+  retry.addEventListener('click', () => {
+    if (!frame) return;
+    clearTimeout(loadTimer);
+    frame.remove();
+    frame = undefined;
+    ready = false;
+    ensureDiagram();
+  });
+
+  function parseMessage(data) {
+    if (typeof data !== 'string') return data;
+    try {
+      return JSON.parse(data);
+    } catch {
+      return undefined;
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== 'https://embed.diagrams.net') return;
+    const message = parseMessage(event.data);
+    if (!message || typeof message.event !== 'string') return;
+
+    switch (message.event) {
+      case 'configure':
+        send({
+          action: 'configure',
+          config: { useInternalClipboard: true, suppressNewWindows: true },
+        });
+        break;
+      case 'init':
+        ready = true;
+        clearTimeout(loadTimer);
+        hideStatus();
+        send({
+          action: 'load',
+          xml: lastXml,
+          autosave: 1,
+          exportProtocol: true,
+          dark:
+            document.body.classList.contains('vscode-dark') ||
+            document.body.classList.contains('vscode-high-contrast'),
+          title: problemTitle,
+        });
+        break;
+      case 'autosave':
+      case 'save':
+        if (typeof message.xml === 'string' && message.xml) queueSave(message.xml);
+        break;
+      case 'export': {
+        const data =
+          typeof message.data === 'string'
+            ? message.data
+            : typeof message.xml === 'string'
+              ? message.xml
+              : undefined;
+        if (message.format && data) {
+          api.postMessage({
+            type: 'exportDiagram',
+            slug,
+            format: message.format,
+            data,
+          });
+        }
+        break;
+      }
+      case 'openLink':
+        if (typeof message.href === 'string') {
+          api.postMessage({ type: 'openLink', href: message.href });
+        }
+        break;
+    }
+  });
+
   document.querySelectorAll('button[data-action]').forEach((button) => {
     button.addEventListener('click', () => api.postMessage({ type: button.dataset.action, slug }));
   });
+  tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
+  window.addEventListener('pagehide', flushSave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushSave();
+  });
+
+  if (!diagramCanSave) {
+    showStatus(diagramError || 'Abre una carpeta de trabajo para guardar el diagrama.', false);
+  }
 </script>
 </body>
 </html>`;
 }
 
+interface WebviewMessage {
+  type?: string;
+  slug?: string;
+  xml?: string;
+  format?: string;
+  data?: string;
+  href?: string;
+}
+
+function reportDiagramError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  void vscode.window.showErrorMessage(`LeetCode: ${message}`);
+}
+
 export class StatementPanel {
   private static panel: vscode.WebviewPanel | undefined;
+  private static currentSlug: string | undefined;
+  private static diagrams = new Map<string, vscode.Uri>();
 
-  static show(question: Question): void {
-    if (StatementPanel.panel) {
-      // Mantiene su columna y no roba el foco al editor de la solucion.
+  static async show(question: Question): Promise<void> {
+    const slug = question.titleSlug;
+
+    if (StatementPanel.panel && StatementPanel.currentSlug === slug) {
+      // No repintamos: el iframe de draw.io conserva su estado.
       StatementPanel.panel.reveal(undefined, true);
-    } else {
+      return;
+    }
+
+    let diagram: StatementDiagram = {
+      xml: blankDiagram(),
+      canSave: false,
+      error: 'Abre una carpeta de trabajo para guardar el diagrama.',
+    };
+
+    try {
+      const uri = diagramUri(question);
+      StatementPanel.diagrams.set(slug, uri);
+      diagram = { xml: await readDiagram(uri), canSave: true };
+    } catch (error) {
+      diagram = {
+        xml: blankDiagram(),
+        canSave: false,
+        error:
+          error instanceof DiagramFileError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : String(error),
+      };
+    }
+
+    if (!StatementPanel.panel) {
       const panel = vscode.window.createWebviewPanel(
         'leetcode.statement',
         'LeetCode',
@@ -141,34 +415,81 @@ export class StatementPanel {
       );
       panel.onDidDispose(() => {
         StatementPanel.panel = undefined;
+        StatementPanel.currentSlug = undefined;
+        StatementPanel.diagrams.clear();
       });
-      panel.webview.onDidReceiveMessage((message: { type?: string; slug?: string }) => {
-        const slug = message?.slug;
-        switch (message?.type) {
-          case 'open':
-            void vscode.commands.executeCommand('leetcode.openFile', slug);
-            break;
-          case 'local':
-            void vscode.commands.executeCommand('leetcode.runLocal', slug);
-            break;
-          case 'debug':
-            void vscode.commands.executeCommand('leetcode.debugLocal', slug);
-            break;
-          case 'addtest':
-            void vscode.commands.executeCommand('leetcode.addTestCase', slug);
-            break;
-          case 'run':
-            void vscode.commands.executeCommand('leetcode.runRemote', slug);
-            break;
-          case 'submit':
-            void vscode.commands.executeCommand('leetcode.submit', slug);
-            break;
-        }
+      panel.webview.onDidReceiveMessage((message: WebviewMessage) => {
+        void StatementPanel.handleMessage(message);
       });
       StatementPanel.panel = panel;
     }
 
+    StatementPanel.currentSlug = slug;
     StatementPanel.panel.title = `${question.questionFrontendId}. ${question.title}`;
-    StatementPanel.panel.webview.html = render(question);
+    StatementPanel.panel.webview.html = render(question, diagram);
+  }
+
+  private static async handleMessage(message: WebviewMessage): Promise<void> {
+    const slug = message?.slug;
+    switch (message?.type) {
+      case 'open':
+        void vscode.commands.executeCommand('leetcode.openFile', slug);
+        break;
+      case 'local':
+        void vscode.commands.executeCommand('leetcode.runLocal', slug);
+        break;
+      case 'debug':
+        void vscode.commands.executeCommand('leetcode.debugLocal', slug);
+        break;
+      case 'addtest':
+        void vscode.commands.executeCommand('leetcode.addTestCase', slug);
+        break;
+      case 'run':
+        void vscode.commands.executeCommand('leetcode.runRemote', slug);
+        break;
+      case 'submit':
+        void vscode.commands.executeCommand('leetcode.submit', slug);
+        break;
+      case 'saveDiagram': {
+        const uri = slug ? StatementPanel.diagrams.get(slug) : undefined;
+        if (!uri) {
+          reportDiagramError('No se pudo guardar el diagrama: falta la carpeta del problema.');
+          return;
+        }
+        try {
+          await writeDiagram(uri, message.xml ?? '');
+        } catch (error) {
+          reportDiagramError(error);
+        }
+        break;
+      }
+      case 'exportDiagram': {
+        const uri = slug ? StatementPanel.diagrams.get(slug) : undefined;
+        if (!uri) {
+          reportDiagramError('No se pudo exportar el diagrama: falta la carpeta del problema.');
+          return;
+        }
+        try {
+          const target = await writeDiagramExport(uri, message.format ?? '', message.data ?? '');
+          void vscode.window.showInformationMessage(
+            `LeetCode: diagrama exportado en ${vscode.workspace.asRelativePath(target)}.`,
+          );
+        } catch (error) {
+          reportDiagramError(error);
+        }
+        break;
+      }
+      case 'openLink':
+        try {
+          const uri = vscode.Uri.parse(message.href ?? '');
+          if (uri.scheme !== 'http' && uri.scheme !== 'https') {
+            throw new Error('Enlace no permitido.');
+          }
+          await vscode.env.openExternal(uri);
+        } catch (error) {
+          reportDiagramError(error);
+        }
+        break;
+    }
   }
 }

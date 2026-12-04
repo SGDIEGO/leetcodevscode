@@ -24,6 +24,7 @@ MVP funcional. Lo que ya funciona:
 - Generación del archivo `solution.cpp` a partir de la plantilla oficial.
 - **Runner local** en C++: compila, ejecuta los ejemplos y compara resultados.
 - **Casos de prueba propios** en `tests.json`, con salida esperada opcional.
+- **Diagramas de draw.io** en una pestaña junto al enunciado, guardados en `diagram.drawio`.
 - Integración con el panel **Testing** de VS Code (un test por ejemplo y por caso propio).
 - **Depuración local** con gdb sobre el ejemplo o test que elijas.
 - **Ejecutar** y **Enviar** contra el juez de LeetCode.
@@ -132,6 +133,9 @@ ver qué hace cada uno.
 Los comandos de la barra del editor también aceptan el archivo de solución (`solution.cpp`) y
 resuelven el problema por la ruta, por el editor activo o por el último problema abierto.
 
+Junto a los iconos hay dos pestañas: **Enunciado** y **Diagrama**. La segunda abre draw.io
+dentro del propio panel para que anotes el problema sin salir de VS Code.
+
 ### Depurar
 
 El bicho compila una variante sin optimizar (`-O0 -g3`) y abre el depurador de la extensión
@@ -184,6 +188,23 @@ Para crearlos:
 Los tests propios aparecen como `Test 1`, `Test 2`… en **Probar local**, en el panel **Testing**
 y en el selector de *Depurar*. No se envían a LeetCode: *Ejecutar en LeetCode* y *Enviar* siguen
 usando solo los ejemplos oficiales.
+
+### Diagramas con draw.io
+
+La pestaña **Diagrama** del enunciado incrusta el editor oficial de draw.io. Sirve para anotar
+el problema: dibujar el árbol, trazar el flujo, marcar casos límite o añadir texto y formas.
+
+- El diagrama se guarda en `diagram.drawio`, junto a `solution.cpp`, y se actualiza solo
+  mientras dibujas.
+- Puedes exportar a PNG o SVG desde el menú de draw.io; el archivo aparece al lado de la
+  solución.
+- El editor se carga desde `embed.diagrams.net`, así que necesita conexión. El archivo es
+  local y no se envía a LeetCode.
+- Si `diagram.drawio` existe pero no es un XML de draw.io válido, la pestaña muestra el error
+  y no lo sobrescribe.
+
+El archivo es XML estándar de draw.io: puedes abrirlo luego en <https://app.diagrams.net> o en
+cualquier editor de draw.io.
 
 ### IntelliSense: clangd y cpptools
 
@@ -346,6 +367,10 @@ La extensión no recoge telemetría ni envía nada a servidores propios. Solo ha
 `leetcode.com` con la sesión del usuario, que se guarda cifrada por VS Code en `secrets` y se
 mantiene en el perfil de Chrome dedicado del equipo. No se comparten cookies ni datos con
 terceros.
+
+La pestaña **Diagrama** es opcional: al abrirla se carga el editor de draw.io desde
+`embed.diagrams.net`. El diagrama se queda en tu equipo (`diagram.drawio`) y no se sube a
+LeetCode ni a ningún servidor propio; draw.io solo recibe la petición de la página del editor.
 
 ## Licencia
 
