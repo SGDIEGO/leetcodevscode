@@ -1,9 +1,7 @@
 import * as vscode from 'vscode';
 import type { Question } from '../api/types';
 import {
-  blankDiagram,
   diagramUri,
-  DiagramFileError,
   readDiagram,
   writeDiagram,
   writeDiagramExport,
@@ -53,13 +51,7 @@ function actionButton(action: Action, label: string, tip: string): string {
   return `<button class="icon" data-action="${action}" aria-label="${label}" data-tip="${tip}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[action]}</svg></button>`;
 }
 
-interface StatementDiagram {
-  xml: string;
-  canSave: boolean;
-  error?: string;
-}
-
-function render(question: Question, diagram: StatementDiagram): string {
+function render(question: Question): string {
   const n = nonce();
   const hints = question.hints.length
     ? `<section class="hints"><h3>Pistas</h3>${question.hints
@@ -175,9 +167,6 @@ function render(question: Question, diagram: StatementDiagram): string {
 <script nonce="${n}">
   const api = acquireVsCodeApi();
   const slug = ${safeJson(question.titleSlug)};
-  const diagramXml = ${safeJson(diagram.xml)};
-  const diagramCanSave = ${diagram.canSave ? 'true' : 'false'};
-  const diagramError = ${safeJson(diagram.error ?? '')};
   const problemTitle = ${safeJson(`${question.questionFrontendId}. ${question.title}`)};
 
   const tabs = Array.from(document.querySelectorAll('[data-tab]'));
@@ -193,12 +182,15 @@ function render(question: Question, diagram: StatementDiagram): string {
   let frame;
   let ready = false;
   let dirty = false;
-  let lastXml = diagramXml;
+  let lastXml;
   let saveTimer;
   let loadTimer;
+  let activeTab = 'statement';
+  // idle -> loading (leyendo el archivo) -> ready (XML disponible) | error
+  let diagramState = 'idle';
 
   function flushSave() {
-    if (!diagramCanSave || !dirty || !lastXml) return;
+    if (!frame || !dirty || !lastXml) return;
     clearTimeout(saveTimer);
     saveTimer = undefined;
     dirty = false;
@@ -208,7 +200,7 @@ function render(question: Question, diagram: StatementDiagram): string {
   function queueSave(xml) {
     lastXml = xml;
     dirty = true;
-    if (!diagramCanSave) return;
+    if (!frame) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSave, 400);
   }
@@ -228,12 +220,15 @@ function render(question: Question, diagram: StatementDiagram): string {
     frame.contentWindow.postMessage(JSON.stringify(message), 'https://embed.diagrams.net');
   }
 
+  function requestDiagram() {
+    if (diagramState !== 'idle') return;
+    diagramState = 'loading';
+    showStatus('Cargando diagrama…', false);
+    api.postMessage({ type: 'loadDiagram', slug });
+  }
+
   function ensureDiagram() {
-    if (frame || !diagramCanSave) return;
-    if (diagramError) {
-      showStatus(diagramError, false);
-      return;
-    }
+    if (frame || diagramState !== 'ready' || !lastXml) return;
 
     showStatus('Cargando draw.io…', false);
     frame = document.createElement('iframe');
@@ -251,6 +246,7 @@ function render(question: Question, diagram: StatementDiagram): string {
   }
 
   function activate(name) {
+    activeTab = name;
     tabs.forEach((tab) => {
       const active = tab.dataset.tab === name;
       tab.classList.toggle('active', active);
@@ -260,8 +256,13 @@ function render(question: Question, diagram: StatementDiagram): string {
       const view = views[key];
       if (view) view.hidden = key !== name;
     });
-    if (name === 'diagram') ensureDiagram();
-    else flushSave();
+
+    if (name === 'diagram') {
+      if (diagramState === 'idle') requestDiagram();
+      else if (diagramState === 'ready') ensureDiagram();
+    } else {
+      flushSave();
+    }
   }
 
   retry.addEventListener('click', () => {
@@ -282,9 +283,8 @@ function render(question: Question, diagram: StatementDiagram): string {
     }
   }
 
-  window.addEventListener('message', (event) => {
-    if (event.origin !== 'https://embed.diagrams.net') return;
-    const message = parseMessage(event.data);
+  function handleDrawio(data) {
+    const message = parseMessage(data);
     if (!message || typeof message.event !== 'string') return;
 
     switch (message.event) {
@@ -298,16 +298,18 @@ function render(question: Question, diagram: StatementDiagram): string {
         ready = true;
         clearTimeout(loadTimer);
         hideStatus();
-        send({
-          action: 'load',
-          xml: lastXml,
-          autosave: 1,
-          exportProtocol: true,
-          dark:
-            document.body.classList.contains('vscode-dark') ||
-            document.body.classList.contains('vscode-high-contrast'),
-          title: problemTitle,
-        });
+        if (lastXml) {
+          send({
+            action: 'load',
+            xml: lastXml,
+            autosave: 1,
+            exportProtocol: true,
+            dark:
+              document.body.classList.contains('vscode-dark') ||
+              document.body.classList.contains('vscode-high-contrast'),
+            title: problemTitle,
+          });
+        }
         break;
       case 'autosave':
       case 'save':
@@ -336,6 +338,37 @@ function render(question: Question, diagram: StatementDiagram): string {
         }
         break;
     }
+  }
+
+  function handleExtension(message) {
+    if (!message || message.slug !== slug) return;
+
+    if (message.type === 'diagramData') {
+      if (typeof message.xml !== 'string' || !message.xml) {
+        diagramState = 'error';
+        showStatus('El diagrama no tiene contenido válido.', false);
+        return;
+      }
+      lastXml = message.xml;
+      diagramState = 'ready';
+      if (activeTab === 'diagram') ensureDiagram();
+      return;
+    }
+
+    if (message.type === 'diagramError') {
+      diagramState = 'error';
+      showStatus(message.message || 'No se pudo cargar el diagrama.', false);
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.origin === 'https://embed.diagrams.net') {
+      handleDrawio(event.data);
+      return;
+    }
+    if (event.data && typeof event.data === 'object' && typeof event.data.type === 'string') {
+      handleExtension(event.data);
+    }
   });
 
   document.querySelectorAll('button[data-action]').forEach((button) => {
@@ -346,10 +379,6 @@ function render(question: Question, diagram: StatementDiagram): string {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) flushSave();
   });
-
-  if (!diagramCanSave) {
-    showStatus(diagramError || 'Abre una carpeta de trabajo para guardar el diagrama.', false);
-  }
 </script>
 </body>
 </html>`;
@@ -364,17 +393,29 @@ interface WebviewMessage {
   href?: string;
 }
 
+interface DiagramTarget {
+  uri?: vscode.Uri;
+  error?: string;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function reportDiagramError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  void vscode.window.showErrorMessage(`LeetCode: ${message}`);
+  void vscode.window.showErrorMessage(`LeetCode: ${errorMessage(error)}`);
 }
 
 export class StatementPanel {
   private static panel: vscode.WebviewPanel | undefined;
   private static currentSlug: string | undefined;
-  private static diagrams = new Map<string, vscode.Uri>();
+  private static diagrams = new Map<string, DiagramTarget>();
 
-  static async show(question: Question): Promise<void> {
+  /**
+   * Pinta el enunciado sin tocar el disco ni esperar a draw.io. El diagrama se
+   * pide aparte cuando el usuario abre su pestaña.
+   */
+  static show(question: Question): void {
     const slug = question.titleSlug;
 
     if (StatementPanel.panel && StatementPanel.currentSlug === slug) {
@@ -383,28 +424,14 @@ export class StatementPanel {
       return;
     }
 
-    let diagram: StatementDiagram = {
-      xml: blankDiagram(),
-      canSave: false,
-      error: 'Abre una carpeta de trabajo para guardar el diagrama.',
-    };
-
+    let target: DiagramTarget;
     try {
-      const uri = diagramUri(question);
-      StatementPanel.diagrams.set(slug, uri);
-      diagram = { xml: await readDiagram(uri), canSave: true };
+      target = { uri: diagramUri(question) };
     } catch (error) {
-      diagram = {
-        xml: blankDiagram(),
-        canSave: false,
-        error:
-          error instanceof DiagramFileError
-            ? error.message
-            : error instanceof Error
-              ? error.message
-              : String(error),
-      };
+      target = { error: errorMessage(error) };
     }
+
+    StatementPanel.diagrams.set(slug, target);
 
     if (!StatementPanel.panel) {
       const panel = vscode.window.createWebviewPanel(
@@ -418,15 +445,19 @@ export class StatementPanel {
         StatementPanel.currentSlug = undefined;
         StatementPanel.diagrams.clear();
       });
-      panel.webview.onDidReceiveMessage((message: WebviewMessage) => {
-        void StatementPanel.handleMessage(message);
-      });
+      panel.webview.onDidReceiveMessage((message: WebviewMessage) =>
+        StatementPanel.handleMessage(message),
+      );
       StatementPanel.panel = panel;
     }
 
     StatementPanel.currentSlug = slug;
     StatementPanel.panel.title = `${question.questionFrontendId}. ${question.title}`;
-    StatementPanel.panel.webview.html = render(question, diagram);
+    StatementPanel.panel.webview.html = render(question);
+  }
+
+  private static post(message: unknown): void {
+    void StatementPanel.panel?.webview.postMessage(message);
   }
 
   private static async handleMessage(message: WebviewMessage): Promise<void> {
@@ -450,8 +481,35 @@ export class StatementPanel {
       case 'submit':
         void vscode.commands.executeCommand('leetcode.submit', slug);
         break;
+      case 'loadDiagram': {
+        if (!slug || StatementPanel.currentSlug !== slug) return;
+
+        const target = StatementPanel.diagrams.get(slug);
+        if (!target?.uri) {
+          StatementPanel.post({
+            type: 'diagramError',
+            slug,
+            message: target?.error ?? 'No se pudo abrir el diagrama de este problema.',
+          });
+          return;
+        }
+
+        try {
+          const xml = await readDiagram(target.uri);
+          if (StatementPanel.currentSlug !== slug) return;
+          StatementPanel.post({ type: 'diagramData', slug, xml });
+        } catch (error) {
+          if (StatementPanel.currentSlug !== slug) return;
+          StatementPanel.post({
+            type: 'diagramError',
+            slug,
+            message: errorMessage(error),
+          });
+        }
+        break;
+      }
       case 'saveDiagram': {
-        const uri = slug ? StatementPanel.diagrams.get(slug) : undefined;
+        const uri = slug ? StatementPanel.diagrams.get(slug)?.uri : undefined;
         if (!uri) {
           reportDiagramError('No se pudo guardar el diagrama: falta la carpeta del problema.');
           return;
@@ -464,7 +522,7 @@ export class StatementPanel {
         break;
       }
       case 'exportDiagram': {
-        const uri = slug ? StatementPanel.diagrams.get(slug) : undefined;
+        const uri = slug ? StatementPanel.diagrams.get(slug)?.uri : undefined;
         if (!uri) {
           reportDiagramError('No se pudo exportar el diagrama: falta la carpeta del problema.');
           return;

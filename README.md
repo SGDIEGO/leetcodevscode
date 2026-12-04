@@ -194,6 +194,8 @@ usando solo los ejemplos oficiales.
 La pestaña **Diagrama** del enunciado incrusta el editor oficial de draw.io. Sirve para anotar
 el problema: dibujar el árbol, trazar el flujo, marcar casos límite o añadir texto y formas.
 
+- El diagrama se carga solo al abrir su pestaña: el enunciado aparece al instante y, si
+  draw.io no responde, el resto del panel sigue funcionando.
 - El diagrama se guarda en `diagram.drawio`, junto a `solution.cpp`, y se actualiza solo
   mientras dibujas.
 - Puedes exportar a PNG o SVG desde el menú de draw.io; el archivo aparece al lado de la

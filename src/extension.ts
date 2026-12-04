@@ -430,7 +430,7 @@ async function openProblem(slug?: string): Promise<void> {
 
     setCurrent({ slug: target, solutionUri: uri });
     await vscode.window.showTextDocument(uri, { preview: false, viewColumn: solutionColumn() });
-    await StatementPanel.show(question);
+    StatementPanel.show(question);
     void updateProblemStatus();
   } catch (error) {
     report(error);
@@ -473,7 +473,7 @@ async function openStatement(arg?: unknown): Promise<void> {
 
   try {
     const question = await getQuestion(slug);
-    await StatementPanel.show(question);
+    StatementPanel.show(question);
     void updateProblemStatus();
   } catch (error) {
     report(error);
