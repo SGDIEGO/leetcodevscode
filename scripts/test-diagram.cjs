@@ -50,6 +50,11 @@ Module._load = function (request, parent, isMain) {
 
 const format = require(path.join(__dirname, '..', 'out', 'editor', 'diagram-format.js'));
 const diagram = require(path.join(__dirname, '..', 'out', 'editor', 'diagram.js'));
+const diagramImage = require(path.join(__dirname, '..', 'out', 'editor', 'diagram-image.js'));
+const zlib = require('node:zlib');
+
+const PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -146,6 +151,97 @@ test('un diagram.drawio invalido no se sobrescribe', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('inserta una imagen como celda nueva en la pagina', () => {
+  const result = diagramImage.insertDiagramImage(
+    format.blankDiagram(),
+    { dataUri: PNG, width: 320, height: 200 },
+    { id: 'img1' },
+  );
+
+  assert.ok(result.xml.includes('<mxCell id="img1"'), 'celda nueva');
+  assert.ok(result.xml.includes('shape=image'), 'estilo de imagen');
+  assert.ok(result.xml.includes('parent="1"'), 'cuelga de la capa por defecto');
+  assert.ok(result.xml.includes('image=data:image/png,'), 'sin ;base64 en el estilo');
+  assert.ok(!result.xml.includes('image=data:image/png;base64,'), 'el parser de estilos cortaria el URI');
+  assert.equal(result.width, 320);
+  assert.equal(result.height, 200);
+  assert.doesNotThrow(() => format.validateDiagram(result.xml));
+  assert.ok(result.xml.includes('<mxGraphModel'), 'conserva la pagina');
+});
+
+test('coloca la imagen en el centro de la pagina', () => {
+  const result = diagramImage.insertDiagramImage(
+    format.blankDiagram(),
+    { dataUri: PNG, width: 100, height: 50 },
+    { id: 'centered' },
+  );
+
+  // Pagina 850x1100: (850-100)/2 = 375, (1100-50)/2 = 525.
+  assert.ok(result.xml.includes('x="375" y="525" width="100" height="50"'), result.xml);
+  assert.equal(result.x, 375);
+  assert.equal(result.y, 525);
+});
+
+test('acepta una pagina con otro tamano', () => {
+  const xml = format.blankDiagram().replace('pageWidth="850"', 'pageWidth="1200"').replace('pageHeight="1100"', 'pageHeight="600"');
+  const result = diagramImage.insertDiagramImage(xml, { dataUri: PNG, width: 100, height: 50 }, { id: 'otro' });
+  assert.equal(result.x, 550);
+  assert.equal(result.y, 275);
+});
+
+test('limita el tamano de la imagen insertada', () => {
+  const result = diagramImage.insertDiagramImage(format.blankDiagram(), {
+    dataUri: PNG,
+    width: 4000,
+    height: 3000,
+  });
+  assert.equal(result.width, 480);
+  assert.equal(result.height, 360);
+});
+
+test('lee paginas comprimidas de draw.io', () => {
+  const model = /<mxGraphModel[\s\S]*<\/mxGraphModel>/.exec(format.blankDiagram())[0];
+  const compressed = zlib
+    .deflateRawSync(Buffer.from(encodeURIComponent(model), 'utf8'))
+    .toString('base64');
+  const xml =
+    `<mxfile host="app.diagrams.net"><diagram id="p" name="Page-1">` +
+    compressed +
+    `</diagram></mxfile>`;
+
+  const result = diagramImage.insertDiagramImage(
+    xml,
+    { dataUri: PNG, width: 120, height: 80 },
+    { id: 'from-compressed' },
+  );
+
+  assert.ok(result.xml.includes('<mxGraphModel'), 'descomprime la pagina');
+  assert.ok(result.xml.includes('id="from-compressed"'));
+  assert.doesNotThrow(() => format.validateDiagram(result.xml));
+});
+
+test('evita ids de celda repetidos', () => {
+  const xml = format
+    .blankDiagram()
+    .replace('<mxCell id="1" parent="0" />', '<mxCell id="dup" parent="0" /><mxCell id="1" parent="0" />');
+
+  const result = diagramImage.insertDiagramImage(
+    xml,
+    { dataUri: PNG, width: 10, height: 10 },
+    { id: 'dup' },
+  );
+
+  assert.equal(result.cellId, 'dup-2');
+  assert.ok(result.xml.includes('id="dup-2"'));
+});
+
+test('rechaza imagenes que no son data URIs base64', () => {
+  assert.throws(
+    () => diagramImage.insertDiagramImage(format.blankDiagram(), { dataUri: 'data:image/png,abc', width: 1, height: 1 }),
+    format.DiagramFileError,
+  );
 });
 
 (async () => {

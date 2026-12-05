@@ -25,6 +25,7 @@ MVP funcional. Lo que ya funciona:
 - **Runner local** en C++: compila, ejecuta los ejemplos y compara resultados.
 - **Casos de prueba propios** en `tests.json`, con salida esperada opcional.
 - **Diagramas de draw.io** en una pestaña junto al enunciado, guardados en `diagram.drawio`.
+- **Pegar capturas** del portapapeles directamente en el diagrama con un botón o `Ctrl+Shift+V`.
 - Integración con el panel **Testing** de VS Code (un test por ejemplo y por caso propio).
 - **Depuración local** con gdb sobre el ejemplo o test que elijas.
 - **Ejecutar** y **Enviar** contra el juez de LeetCode.
@@ -200,6 +201,11 @@ el problema: dibujar el árbol, trazar el flujo, marcar casos límite o añadir 
   mientras dibujas.
 - Puedes exportar a PNG o SVG desde el menú de draw.io; el archivo aparece al lado de la
   solución.
+- El botón de imagen (esquina superior derecha) o `Ctrl+Shift+V` pega la captura que tengas en
+  el portapapeles. Se inserta en el centro de la página y queda incrustada dentro de
+  `diagram.drawio`, sin archivos extra. `Ctrl+V` sigue pegando texto y formas dentro de draw.io.
+- La lectura del portapapeles usa PowerShell en Windows. En macOS o Linux, inserta la imagen
+  con *Arrange → Insert → Image*.
 - El editor se carga desde `embed.diagrams.net`, así que necesita conexión. El archivo es
   local y no se envía a LeetCode.
 - Si `diagram.drawio` existe pero no es un XML de draw.io válido, la pestaña muestra el error
@@ -271,6 +277,8 @@ que no es el primero, etc.) pueden dar falsos negativos. **Solo "Enviar" da el v
 - Los problemas de diseño (`LRUCache` y similares) no tienen runner local todavía; sí se pueden
   enviar.
 - La depuración local necesita `gdb` y la extensión C/C++ de Microsoft.
+- Pegar imágenes del portapapeles en el diagrama requiere Windows; en otros sistemas hay que
+  insertarlas desde el menú de draw.io.
 - Automatizar envíos va contra los términos de LeetCode. Úsalo con tu propia cuenta y sin
   automatizar envíos masivos.
 

@@ -94,6 +94,17 @@ Module._load = function (request, parent, isMain) {
 };
 
 const statement = require(path.join(__dirname, '..', 'out', 'webview', 'statement.js'));
+const clipboardImage = require(path.join(__dirname, '..', 'out', 'editor', 'clipboard-image.js'));
+
+const PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+let clipboardResult = { dataUri: PNG, width: 100, height: 50 };
+let clipboardError;
+clipboardImage.readClipboardImage = async () => {
+  if (clipboardError) throw clipboardError;
+  return clipboardResult;
+};
 
 function question(overrides = {}) {
   return {
@@ -155,7 +166,7 @@ test('cada boton es un icono con etiqueta y tooltip', () => {
 test('los iconos son SVG en linea con el color del tema', () => {
   const html = captureHtml();
   const icons = [...html.matchAll(/<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/g)];
-  assert.equal(icons.length, 6);
+  assert.equal(icons.length, 7, 'seis acciones y el boton de pegar imagen');
   assert.ok(html.includes('data-tip="Añadir test: crea un caso propio'), 'tooltip de Añadir test');
   assert.ok(html.includes('data-tip="Enviar: envía la solución'), 'tooltip de Enviar');
 });
@@ -177,6 +188,16 @@ test('el diagrama usa el iframe oficial de draw.io', () => {
   assert.ok(html.includes('suppressNewWindows: true'), 'sin ventanas emergentes');
   assert.ok(html.includes("action: 'load'"), 'accion load');
   assert.ok(html.includes('autosave: 1'), 'autoguardado');
+});
+
+test('el diagrama ofrece pegar imagenes con Ctrl+Shift+V', () => {
+  const html = captureHtml();
+  assert.ok(html.includes('id="paste-image"'), 'boton de pegar');
+  assert.ok(html.includes('Pegar imagen del portapapeles (Ctrl+Shift+V)'), 'tooltip del atajo');
+  assert.ok(html.includes('passThroughKeys'), 'atajo dentro del iframe');
+  assert.ok(html.includes("command: 'pasteImage'"), 'comando reenviado al panel');
+  assert.ok(html.includes("action: 'getDiff'"), 'pide el XML actual antes de fusionar');
+  assert.ok(html.includes("action: 'merge'"), 'fusiona sin recargar el diagrama');
 });
 
 test('el script del panel es JavaScript valido', () => {
@@ -285,6 +306,65 @@ test('las acciones siguen llegando a los comandos', async () => {
     await fake.messageHandler({ type, slug: 'commands-test' });
     assert.deepEqual(fake.commands.at(-1), { command, slug: 'commands-test' });
   }
+});
+
+test('pegar imagen devuelve el data URI del portapapeles', async () => {
+  captureHtml(question({ titleSlug: 'paste-test' }));
+  fake.posted.length = 0;
+  clipboardError = undefined;
+  clipboardResult = { dataUri: PNG, width: 100, height: 50 };
+
+  await fake.messageHandler({ type: 'pasteImage', slug: 'paste-test' });
+  const reply = fake.posted.find((m) => m.type === 'clipboardImage');
+  assert.ok(reply, 'responde con la imagen');
+  assert.equal(reply.dataUri, PNG);
+  assert.equal(reply.width, 100);
+  assert.equal(reply.height, 50);
+});
+
+test('un portapapeles vacio responde con un error legible', async () => {
+  captureHtml(question({ titleSlug: 'paste-error' }));
+  fake.posted.length = 0;
+  clipboardError = new Error('No hay ninguna imagen en el portapapeles.');
+
+  await fake.messageHandler({ type: 'pasteImage', slug: 'paste-error' });
+  const reply = fake.posted.find((m) => m.type === 'pasteImageError');
+  assert.ok(reply);
+  assert.match(reply.message, /No hay ninguna imagen/);
+  clipboardError = undefined;
+});
+
+test('insertDiagramImage devuelve el XML listo para merge', async () => {
+  captureHtml(question({ titleSlug: 'insert-test' }));
+  fake.posted.length = 0;
+
+  const xml =
+    '<mxfile host="app.diagrams.net"><diagram id="p" name="Page-1">' +
+    '<mxGraphModel dx="800" dy="600" grid="1" pageScale="1" pageWidth="850" pageHeight="1100">' +
+    '<root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>';
+
+  await fake.messageHandler({
+    type: 'insertDiagramImage',
+    slug: 'insert-test',
+    xml,
+    dataUri: PNG,
+    width: 100,
+    height: 50,
+  });
+
+  const reply = fake.posted.find((m) => m.type === 'diagramImageMerged');
+  assert.ok(reply, 'devuelve el diagrama fusionado');
+  assert.match(reply.xml, /shape=image/);
+  assert.match(reply.xml, /image=data:image\/png,/);
+  assert.ok(!reply.xml.includes('image=data:image/png;base64,'), 'estilo compatible con draw.io');
+});
+
+test('pegar en un slug que ya no esta abierto no hace nada', async () => {
+  captureHtml(question({ titleSlug: 'paste-stale' }));
+  fake.posted.length = 0;
+
+  await fake.messageHandler({ type: 'pasteImage', slug: 'otro-problema' });
+  assert.deepEqual(fake.posted, []);
 });
 
 (async () => {

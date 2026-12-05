@@ -6,6 +6,8 @@ import {
   writeDiagram,
   writeDiagramExport,
 } from '../editor/diagram';
+import { readClipboardImage } from '../editor/clipboard-image';
+import { insertDiagramImage } from '../editor/diagram-image';
 
 function nonce(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -115,6 +117,21 @@ function render(question: Question): string {
                            padding: 5px 12px; border-radius: 3px; cursor: pointer; font: inherit; }
   .diagram-status button:hover { background: var(--vscode-button-hoverBackground); }
   .diagram-status button[hidden] { display: none; }
+  .diagram-tools { position: absolute; top: 56px; right: 12px; z-index: 3; display: flex; gap: 6px; }
+  .diagram-tools[hidden] { display: none; }
+  .diagram-tools button.icon { background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+                               border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+  .diagram-tools button.icon:disabled { opacity: .5; cursor: default; }
+  .diagram-tools button.icon:disabled::after { content: none; }
+  .diagram-toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4;
+                   max-width: min(560px, calc(100% - 32px)); padding: 7px 14px; border-radius: 6px;
+                   font-size: 0.8rem; line-height: 1.45;
+                   background: var(--vscode-notifications-background, var(--vscode-editorWidget-background));
+                   color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+                   border: 1px solid var(--vscode-notifications-border, var(--vscode-panel-border));
+                   box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .diagram-toast[hidden] { display: none; }
+  .diagram-toast.error { border-color: var(--vscode-inputValidation-errorBorder, #f85149); }
   .badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: .04em; }
   .badge.easy { background: rgba(46,160,67,.18); color: #3fb950; }
   .badge.medium { background: rgba(210,153,34,.18); color: #d29922; }
@@ -159,6 +176,12 @@ function render(question: Question): string {
   </div>
   <div id="diagram-view" role="tabpanel" aria-label="Diagrama" hidden>
     <div id="diagram-host"></div>
+    <div class="diagram-tools" id="diagram-tools" hidden>
+      <button class="icon" type="button" id="paste-image" aria-label="Pegar imagen" data-tip="Pegar imagen del portapapeles (Ctrl+Shift+V)">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+      </button>
+    </div>
+    <div class="diagram-toast" id="diagram-toast" hidden></div>
     <div class="diagram-status" id="diagram-status" hidden>
       <p id="diagram-status-text"></p>
       <button type="button" id="diagram-retry" hidden>Reintentar</button>
@@ -178,6 +201,9 @@ function render(question: Question): string {
   const status = document.getElementById('diagram-status');
   const statusText = document.getElementById('diagram-status-text');
   const retry = document.getElementById('diagram-retry');
+  const pasteTools = document.getElementById('diagram-tools');
+  const pasteButton = document.getElementById('paste-image');
+  const toast = document.getElementById('diagram-toast');
 
   let frame;
   let ready = false;
@@ -188,6 +214,58 @@ function render(question: Question): string {
   let activeTab = 'statement';
   // idle -> loading (leyendo el archivo) -> ready (XML disponible) | error
   let diagramState = 'idle';
+  let pasteBusy = false;
+  let pendingImage;
+  let pendingMerge;
+  let pasteTimer;
+  let toastTimer;
+
+  function showToast(text, isError) {
+    clearTimeout(toastTimer);
+    toast.textContent = text;
+    toast.classList.toggle('error', !!isError);
+    toast.hidden = false;
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, isError ? 6000 : 3000);
+  }
+
+  function updatePaste() {
+    pasteButton.disabled = pasteBusy;
+  }
+
+  function failPaste(message) {
+    clearTimeout(pasteTimer);
+    pendingImage = undefined;
+    pendingMerge = undefined;
+    pasteBusy = false;
+    updatePaste();
+    showToast(message, true);
+  }
+
+  function requestPaste() {
+    if (diagramState !== 'ready' || !ready || !frame || pasteBusy) return;
+    pasteBusy = true;
+    updatePaste();
+    showToast('Leyendo el portapapeles…', false);
+    api.postMessage({ type: 'pasteImage', slug });
+    clearTimeout(pasteTimer);
+    pasteTimer = setTimeout(() => {
+      if (pasteBusy) failPaste('No se pudo leer el portapapeles a tiempo.');
+    }, 20000);
+  }
+
+  // Al salir de la pestana se descarta el pegado en curso sin mostrar error:
+  // la respuesta del portapapeles llegara cuando ya no interesa.
+  function cancelPaste() {
+    if (!pasteBusy) return;
+    clearTimeout(pasteTimer);
+    pendingImage = undefined;
+    pendingMerge = undefined;
+    pasteBusy = false;
+    updatePaste();
+    toast.hidden = true;
+  }
 
   function flushSave() {
     if (!frame || !dirty || !lastXml) return;
@@ -209,6 +287,7 @@ function render(question: Question): string {
     statusText.textContent = text;
     status.hidden = false;
     retry.hidden = !withRetry;
+    pasteTools.hidden = true;
   }
 
   function hideStatus() {
@@ -261,6 +340,7 @@ function render(question: Question): string {
       if (diagramState === 'idle') requestDiagram();
       else if (diagramState === 'ready') ensureDiagram();
     } else {
+      cancelPaste();
       flushSave();
     }
   }
@@ -291,13 +371,20 @@ function render(question: Question): string {
       case 'configure':
         send({
           action: 'configure',
-          config: { useInternalClipboard: true, suppressNewWindows: true },
+          config: {
+            useInternalClipboard: true,
+            suppressNewWindows: true,
+            // Ctrl+V sigue siendo el pegado normal de draw.io (texto y formas).
+            // Ctrl+Shift+V se reenvia al panel para pegar una imagen.
+            passThroughKeys: [{ key: 'v', ctrl: true, shift: true, command: 'pasteImage' }],
+          },
         });
         break;
       case 'init':
         ready = true;
         clearTimeout(loadTimer);
         hideStatus();
+        pasteTools.hidden = false;
         if (lastXml) {
           send({
             action: 'load',
@@ -314,6 +401,51 @@ function render(question: Question): string {
       case 'autosave':
       case 'save':
         if (typeof message.xml === 'string' && message.xml) queueSave(message.xml);
+        break;
+      case 'shortcut':
+        if (message.command === 'pasteImage') requestPaste();
+        break;
+      case 'getDiff':
+        // Respuesta de draw.io con el XML completo actual: sobre el se
+        // inserta la imagen. Asi el merge solo anade la celda nueva.
+        if (!pendingImage) break;
+        if (typeof message.xml !== 'string' || !message.xml) {
+          failPaste('draw.io no devolvio el diagrama actual.');
+          break;
+        }
+        {
+          const image = pendingImage;
+          pendingImage = undefined;
+          clearTimeout(pasteTimer);
+          api.postMessage({
+            type: 'insertDiagramImage',
+            slug,
+            xml: message.xml,
+            dataUri: image.dataUri,
+            width: image.width,
+            height: image.height,
+          });
+          pasteTimer = setTimeout(() => {
+            if (pasteBusy) failPaste('No se pudo preparar la imagen para el diagrama.');
+          }, 15000);
+        }
+        break;
+      case 'merge':
+        if (!pasteBusy) break;
+        clearTimeout(pasteTimer);
+        if (message.error) {
+          pendingMerge = undefined;
+          failPaste('draw.io no pudo insertar la imagen.');
+        } else {
+          pasteBusy = false;
+          if (pendingMerge) {
+            lastXml = pendingMerge;
+            queueSave(lastXml);
+          }
+          pendingMerge = undefined;
+          updatePaste();
+          showToast('Imagen pegada en el diagrama.', false);
+        }
         break;
       case 'export': {
         const data =
@@ -342,6 +474,47 @@ function render(question: Question): string {
 
   function handleExtension(message) {
     if (!message || message.slug !== slug) return;
+
+    if (message.type === 'clipboardImage') {
+      if (!pasteBusy || activeTab !== 'diagram' || !ready) return;
+      if (typeof message.dataUri !== 'string' || !message.dataUri) {
+        failPaste('El portapapeles no contiene una imagen valida.');
+        return;
+      }
+      pendingImage = {
+        dataUri: message.dataUri,
+        width: Number(message.width),
+        height: Number(message.height),
+      };
+      clearTimeout(pasteTimer);
+      send({ action: 'getDiff' });
+      pasteTimer = setTimeout(() => {
+        if (pasteBusy) failPaste('draw.io no respondio a tiempo.');
+      }, 8000);
+      return;
+    }
+
+    if (message.type === 'diagramImageMerged') {
+      if (!pasteBusy) return;
+      if (typeof message.xml !== 'string' || !message.xml) {
+        failPaste('No se pudo preparar la imagen para el diagrama.');
+        return;
+      }
+      // No se guarda como XML del diagrama hasta que draw.io confirme el merge:
+      // si falla, el archivo conserva el ultimo estado bueno.
+      pendingMerge = message.xml;
+      clearTimeout(pasteTimer);
+      send({ action: 'merge', xml: pendingMerge });
+      pasteTimer = setTimeout(() => {
+        if (pasteBusy) failPaste('draw.io no confirmo la insercion de la imagen.');
+      }, 15000);
+      return;
+    }
+
+    if (message.type === 'pasteImageError') {
+      failPaste(message.message || 'No se pudo pegar la imagen.');
+      return;
+    }
 
     if (message.type === 'diagramData') {
       if (typeof message.xml !== 'string' || !message.xml) {
@@ -374,6 +547,15 @@ function render(question: Question): string {
   document.querySelectorAll('button[data-action]').forEach((button) => {
     button.addEventListener('click', () => api.postMessage({ type: button.dataset.action, slug }));
   });
+  pasteButton.addEventListener('click', requestPaste);
+  document.addEventListener('keydown', (event) => {
+    if (activeTab !== 'diagram') return;
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'v') {
+      event.preventDefault();
+      requestPaste();
+    }
+  });
   tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
   window.addEventListener('pagehide', flushSave);
   document.addEventListener('visibilitychange', () => {
@@ -391,6 +573,9 @@ interface WebviewMessage {
   format?: string;
   data?: string;
   href?: string;
+  dataUri?: string;
+  width?: number;
+  height?: number;
 }
 
 interface DiagramTarget {
@@ -481,6 +666,46 @@ export class StatementPanel {
       case 'submit':
         void vscode.commands.executeCommand('leetcode.submit', slug);
         break;
+      case 'pasteImage': {
+        if (!slug || StatementPanel.currentSlug !== slug) return;
+        try {
+          const image = await readClipboardImage();
+          if (StatementPanel.currentSlug !== slug) return;
+          StatementPanel.post({
+            type: 'clipboardImage',
+            slug,
+            dataUri: image.dataUri,
+            width: image.width,
+            height: image.height,
+          });
+        } catch (error) {
+          if (StatementPanel.currentSlug !== slug) return;
+          StatementPanel.post({
+            type: 'pasteImageError',
+            slug,
+            message: errorMessage(error),
+          });
+        }
+        break;
+      }
+      case 'insertDiagramImage': {
+        if (!slug || StatementPanel.currentSlug !== slug) return;
+        try {
+          const merged = insertDiagramImage(message.xml ?? '', {
+            dataUri: message.dataUri ?? '',
+            width: Number(message.width ?? 0),
+            height: Number(message.height ?? 0),
+          });
+          StatementPanel.post({ type: 'diagramImageMerged', slug, xml: merged.xml });
+        } catch (error) {
+          StatementPanel.post({
+            type: 'pasteImageError',
+            slug,
+            message: errorMessage(error),
+          });
+        }
+        break;
+      }
       case 'loadDiagram': {
         if (!slug || StatementPanel.currentSlug !== slug) return;
 
